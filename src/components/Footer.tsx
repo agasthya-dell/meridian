@@ -22,7 +22,7 @@ export function Footer({ onNavigate }: FooterProps) {
           </p>
         </div>
 
-        <nav aria-label="Footer" className="flex items-center gap-8 text-[14px]">
+        <nav aria-label="Footer" className="flex flex-wrap items-center gap-6 sm:gap-8 text-[14px]">
           <button
             type="button"
             onClick={() => onNavigate('innovations')}
@@ -32,10 +32,24 @@ export function Footer({ onNavigate }: FooterProps) {
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('saved')}
+            className="text-white/75 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Saved
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('study-plan')}
             className="text-white/75 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Study Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('login')}
+            className="text-white/75 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Account
           </button>
         </nav>
       </div>

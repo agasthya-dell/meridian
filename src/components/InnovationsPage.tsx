@@ -440,8 +440,6 @@ export function InnovationsPage({
           ) : (
             <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filtered.map((item, idx) => {
-                const isLeadCard =
-                  idx === 0 && !savedOnly && selectedCategory === 'All' && !query;
                 const inPlan = studyPlanIds.has(item.id);
                 const isSaved = savedIds.has(item.id);
                 const safeUrl = sanitizeExternalUrl(item.sourceUrl);
@@ -450,13 +448,9 @@ export function InnovationsPage({
                 return (
                   <InteractiveModuleCard
                     key={item.id}
-                    tone={isLeadCard ? 'violet-solid' : 'frosted-dark'}
+                    tone="violet-solid"
                     delay={Math.min(0.24, (idx % 6) * 0.04)}
-                    className={`rounded-[6px] p-6 md:p-7 min-h-[268px] cursor-pointer transition-all hover:shadow-[0_20px_48px_-24px_rgba(87,69,230,0.45)] ${
-                      isLeadCard
-                        ? 'bg-gradient-to-br from-[#5d4cf0]/92 to-[#4332cf]/92 backdrop-blur-md text-white border border-white/20'
-                        : 'border border-white/16 bg-[#0d0830]/64 backdrop-blur-md text-white hover:border-white/30 hover:bg-[#140e42]/76'
-                    }`}
+                    className="rounded-[6px] border border-white/20 bg-gradient-to-br from-[#5d4cf0] to-[#4332cf] p-6 md:p-7 min-h-[268px] text-white cursor-pointer transition-shadow hover:shadow-[0_22px_50px_-20px_rgba(93,76,240,0.55)]"
                   >
                     <div
                       role="button"
@@ -474,38 +468,16 @@ export function InnovationsPage({
                         {/* Card top row: emblem + metadata + date */}
                         <div className="flex items-start justify-between gap-4">
                           <div className="flex items-center gap-3 min-w-0">
-                            <GeometricEmblem
-                              variant={isLeadCard ? 'violet-cube' : 'dark-torus'}
-                              size={30}
-                            />
-                            <div
-                              className={`min-w-0 truncate text-[12px] font-medium ${
-                                isLeadCard ? 'text-white/85' : 'text-[#a59bff]'
-                              }`}
-                            >
+                            <GeometricEmblem variant="violet-cube" size={30} />
+                            <div className="min-w-0 truncate text-[12px] font-medium text-white/85">
                               {item.category}
-                              <span
-                                aria-hidden="true"
-                                className={`mx-1.5 ${
-                                  isLeadCard ? 'text-white/40' : 'text-white/25'
-                                }`}
-                              >
+                              <span aria-hidden="true" className="mx-1.5 text-white/40">
                                 ·
                               </span>
-                              <span
-                                className={
-                                  isLeadCard ? 'text-white/80' : 'text-white/62'
-                                }
-                              >
-                                {item.sourceLabel}
-                              </span>
+                              <span className="text-white/80">{item.sourceLabel}</span>
                             </div>
                           </div>
-                          <span
-                            className={`text-[12px] whitespace-nowrap shrink-0 tabular-nums ${
-                              isLeadCard ? 'text-white/75' : 'text-white/50'
-                            }`}
-                          >
+                          <span className="text-[12px] whitespace-nowrap shrink-0 tabular-nums text-white/75">
                             {dateLabel}
                           </span>
                         </div>
@@ -516,28 +488,14 @@ export function InnovationsPage({
                         </h3>
 
                         {/* Short context */}
-                        <p
-                          className={`mt-3 text-[14px] leading-[1.58] line-clamp-3 ${
-                            isLeadCard ? 'text-white/88' : 'text-white/68'
-                          }`}
-                        >
+                        <p className="mt-3 text-[14px] leading-[1.58] line-clamp-3 text-white/88">
                           {item.shortDescription}
                         </p>
                       </div>
 
                       {/* Card footer: Read context, Save bookmark, direct link, Study Plan */}
-                      <div
-                        className={`flex items-center justify-between gap-2 pt-4 border-t ${
-                          isLeadCard ? 'border-white/20' : 'border-white/10'
-                        }`}
-                      >
-                        <span
-                          className={`inline-flex items-center gap-1 text-[13px] font-medium ${
-                            isLeadCard
-                              ? 'text-white'
-                              : 'text-white/90 group-hover:text-[#a59bff]'
-                          } transition-colors`}
-                        >
+                      <div className="flex items-center justify-between gap-2 pt-4 border-t border-white/20">
+                        <span className="inline-flex items-center gap-1 text-[13px] font-medium text-white transition-opacity group-hover:opacity-90">
                           Read context
                           <ChevronRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
                         </span>
@@ -559,12 +517,8 @@ export function InnovationsPage({
                             }
                             className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition-colors cursor-pointer ${
                               isSaved
-                                ? isLeadCard
-                                  ? 'border-white/50 bg-white/25 text-white'
-                                  : 'border-[#6e63ff] bg-[#5745e6]/25 text-[#c8c2ff]'
-                                : isLeadCard
-                                ? 'border-white/30 text-white hover:bg-white/15'
-                                : 'border-white/18 text-white/70 hover:border-[#7b70ff] hover:text-white'
+                                ? 'border-white/50 bg-white/25 text-white'
+                                : 'border-white/30 text-white hover:bg-white/15'
                             }`}
                           >
                             {isSaved ? (
@@ -583,11 +537,7 @@ export function InnovationsPage({
                                 item.sourceDomain ?? item.sourceLabel
                               }`}
                               aria-label={`Open original article: ${item.name}`}
-                              className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition-colors ${
-                                isLeadCard
-                                  ? 'border-white/30 text-white hover:bg-white/15'
-                                  : 'border-white/18 text-white/70 hover:border-[#7b70ff] hover:text-white'
-                              }`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-white/30 text-white hover:bg-white/15 transition-colors"
                             >
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </a>
@@ -597,11 +547,7 @@ export function InnovationsPage({
                             <button
                               type="button"
                               onClick={onGoToStudyPlan}
-                              className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-[12px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                                isLeadCard
-                                  ? 'bg-white/20 text-white hover:bg-white/30'
-                                  : 'bg-[#5745e6]/28 text-[#d0caff] hover:bg-[#5745e6]/40'
-                              }`}
+                              className="inline-flex h-8 items-center gap-1 rounded-[2px] bg-white/20 px-2.5 text-[12px] font-medium text-white hover:bg-white/30 transition-colors whitespace-nowrap cursor-pointer"
                             >
                               <Check className="h-3.5 w-3.5" />
                               In Plan
@@ -610,11 +556,7 @@ export function InnovationsPage({
                             <button
                               type="button"
                               onClick={() => onAddToStudyPlan(item.id)}
-                              className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-[12px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                                isLeadCard
-                                  ? 'bg-white text-[#110c34] hover:bg-[#f0efff]'
-                                  : 'border border-white/18 text-white/85 hover:border-[#7b70ff] hover:text-white'
-                              }`}
+                              className="inline-flex h-8 items-center gap-1 rounded-[2px] bg-white px-2.5 text-[12px] font-medium text-[#110c34] hover:bg-[#f0efff] transition-colors whitespace-nowrap cursor-pointer"
                             >
                               <Plus className="h-3.5 w-3.5" />
                               Plan

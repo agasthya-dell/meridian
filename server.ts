@@ -22,6 +22,12 @@ import {
   stripHtmlToText,
   type CountryCode,
 } from './src/utils/newsFeed.ts';
+import { registerMongoAuthRoutes } from './server/authRoutes.ts';
+import {
+  closeMongoConnection,
+  isMongoConfigured,
+  isMongoReady,
+} from './server/mongo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -458,6 +464,20 @@ async function refreshCountryCache(countryCode: CountryCode): Promise<CountryCac
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Baseline security headers (no X-Frame-Options so embedded preview iframe continues working)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  app.use(express.json({ limit: '512kb' }));
+
+  // MongoDB authentication & per-user Saved / Study Plan routes
+  registerMongoAuthRoutes(app);
 
   // Seed GLOBAL cache immediately and auto-refresh all active countries every 30m 24/7
   void refreshCountryCache('GLOBAL');
@@ -478,34 +498,52 @@ async function startServer(): Promise<void> {
     const countryCode = normalizeCountryCode(req.query.country);
     const forceRefresh = req.query.refresh === '1';
 
-    let entry = countryCaches.get(countryCode);
-    const isMissing = !entry || entry.lastAttemptMs === 0;
-    const isStale = entry ? Date.now() - entry.lastAttemptMs > REFRESH_INTERVAL_MS : true;
-    const canManualRefresh = entry
-      ? Date.now() - entry.lastAttemptMs > MANUAL_REFRESH_COOLDOWN_MS
-      : true;
+    try {
+      let entry = countryCaches.get(countryCode);
+      const isMissing = !entry || entry.lastAttemptMs === 0;
+      const isStale = entry ? Date.now() - entry.lastAttemptMs > REFRESH_INTERVAL_MS : true;
+      const canManualRefresh = entry
+        ? Date.now() - entry.lastAttemptMs > MANUAL_REFRESH_COOLDOWN_MS
+        : true;
 
-    if (!entry || isMissing || isStale || (forceRefresh && canManualRefresh)) {
-      entry = await refreshCountryCache(countryCode);
+      if (!entry || isMissing || isStale || (forceRefresh && canManualRefresh)) {
+        entry = await refreshCountryCache(countryCode);
+      }
+
+      const resolvedEntry = entry;
+      res.json({
+        country: countryCode,
+        countryLabel: getCountryOption(countryCode).label,
+        items: resolvedEntry.items,
+        lastUpdatedIso: resolvedEntry.lastUpdatedIso,
+        nextRefreshIso: resolvedEntry.nextRefreshIso,
+        liveSourceCount: resolvedEntry.liveSourceCount,
+        sources: resolvedEntry.sources,
+        refreshIntervalMinutes: Math.round(REFRESH_INTERVAL_MS / 60000),
+      });
+    } catch {
+      const fallback = countryCaches.get('GLOBAL') ?? defaultGlobalCache();
+      res.json({
+        country: countryCode,
+        countryLabel: getCountryOption(countryCode).label,
+        items: fallback.items,
+        lastUpdatedIso: fallback.lastUpdatedIso,
+        nextRefreshIso: fallback.nextRefreshIso,
+        liveSourceCount: fallback.liveSourceCount,
+        sources: fallback.sources,
+        refreshIntervalMinutes: Math.round(REFRESH_INTERVAL_MS / 60000),
+      });
     }
-
-    const resolvedEntry = entry;
-    res.json({
-      country: countryCode,
-      countryLabel: getCountryOption(countryCode).label,
-      items: resolvedEntry.items,
-      lastUpdatedIso: resolvedEntry.lastUpdatedIso,
-      nextRefreshIso: resolvedEntry.nextRefreshIso,
-      liveSourceCount: resolvedEntry.liveSourceCount,
-      sources: resolvedEntry.sources,
-      refreshIntervalMinutes: Math.round(REFRESH_INTERVAL_MS / 60000),
-    });
   });
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const global = countryCaches.get('GLOBAL');
     res.json({
       ok: true,
+      mongoConfigured: isMongoConfigured(),
+      mongoReady: isMongoReady(),
+      uptimeSeconds: Math.round(process.uptime()),
       cachedCountries: Array.from(countryCaches.keys()),
       globalItemsCount: global?.items.length ?? 0,
       liveSourceCount: global?.liveSourceCount ?? 0,
@@ -513,17 +551,30 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Return JSON 404 for unknown API paths instead of SPA HTML
+  app.use('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (req, res) => {
-      if (req.path.startsWith('/api/')) {
-        res.status(404).json({ error: 'Not found' });
-        return;
-      }
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+    app.get('*', (_req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(indexHtml);
       } else {
         res.status(404).send('Build output not found.');
@@ -537,14 +588,72 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // Global error handler: returns clean JSON without exposing stack traces or secrets
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const typed = err as { type?: string; status?: number };
+      if (typed?.type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+      if (typed?.type === 'entity.too.large') {
+        res.status(413).json({ error: 'Request payload is too large.' });
+        return;
+      }
+      res.status(500).json({ error: 'Something went wrong on the server. Please try again.' });
+    }
+  );
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(
       `meridian server listening on http://localhost:${PORT} (24/7 global + 15-country refresh every 30m)`
     );
   });
+
+  // Tune HTTP keep-alive timeouts for reverse proxy / Cloud Run load balancers
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(refreshTimer);
+    console.log(`Received ${signal}, shutting down meridian gracefully…`);
+    server.close(() => {
+      void closeMongoConnection().finally(() => {
+        process.exit(0);
+      });
+    });
+    const forceTimer = setTimeout(() => {
+      process.exit(1);
+    }, 8000);
+    forceTimer.unref?.();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
+process.on('unhandledRejection', (reason) => {
+  const name = reason instanceof Error ? reason.name : 'UnhandledRejection';
+  console.error(`Recovered from unhandled rejection (${name})`);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error(`Unexpected server error (${err?.name || 'Error'})`);
+});
+
 startServer().catch((err) => {
-  console.error('Failed to start meridian server:', err);
+  console.error('Failed to start meridian server:', err instanceof Error ? err.name : 'Error');
   process.exit(1);
 });

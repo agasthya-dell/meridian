@@ -244,20 +244,16 @@ export function StudyPlanPage({
               {/* Single unified 3-column grid of topics to study */}
               <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {orderedItems.map(({ entry, innovation }, idx) => {
-                  const isLeadCard =
-                    idx === 0 && !entry.completed && selectedDay === 'All';
                   const safeUrl = sanitizeExternalUrl(innovation.sourceUrl);
 
                   return (
                     <InteractiveModuleCard
                       key={innovation.id}
-                      tone={isLeadCard ? 'violet-solid' : 'frosted-dark'}
+                      tone="violet-solid"
                       delay={Math.min(0.24, idx * 0.05)}
-                      className={`rounded-[6px] p-6 md:p-7 min-h-[276px] cursor-pointer transition-all hover:shadow-[0_20px_48px_-24px_rgba(87,69,230,0.45)] ${
-                        isLeadCard
-                          ? 'bg-gradient-to-br from-[#5d4cf0]/92 to-[#4332cf]/92 backdrop-blur-md text-white border border-white/20'
-                          : 'border border-white/16 bg-[#0d0830]/64 backdrop-blur-md text-white hover:border-white/30 hover:bg-[#140e42]/76'
-                      } ${entry.completed ? 'opacity-65' : 'opacity-100'}`}
+                      className={`rounded-[6px] border border-white/20 bg-gradient-to-br from-[#5d4cf0] to-[#4332cf] p-6 md:p-7 min-h-[276px] text-white cursor-pointer transition-shadow hover:shadow-[0_22px_50px_-20px_rgba(93,76,240,0.55)] ${
+                        entry.completed ? 'opacity-70' : 'opacity-100'
+                      }`}
                     >
                       <div
                         role="button"
@@ -275,29 +271,13 @@ export function StudyPlanPage({
                           {/* Top row: emblem, category, day selector */}
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <GeometricEmblem
-                                variant={isLeadCard ? 'violet-cube' : 'dark-torus'}
-                                size={30}
-                              />
-                              <div
-                                className={`min-w-0 truncate text-[12px] font-medium ${
-                                  isLeadCard ? 'text-white/85' : 'text-[#a59bff]'
-                                }`}
-                              >
+                              <GeometricEmblem variant="violet-cube" size={30} />
+                              <div className="min-w-0 truncate text-[12px] font-medium text-white/85">
                                 {innovation.category}
-                                <span
-                                  aria-hidden="true"
-                                  className={`mx-1.5 ${
-                                    isLeadCard ? 'text-white/40' : 'text-white/25'
-                                  }`}
-                                >
+                                <span aria-hidden="true" className="mx-1.5 text-white/40">
                                   ·
                                 </span>
-                                <span
-                                  className={`tabular-nums ${
-                                    isLeadCard ? 'text-white/80' : 'text-white/62'
-                                  }`}
-                                >
+                                <span className="tabular-nums text-white/80">
                                   {formatHours(innovation.estimatedHours)}
                                 </span>
                               </div>
@@ -316,14 +296,10 @@ export function StudyPlanPage({
                                 onChange={(e) =>
                                   onChangeDay(innovation.id, e.target.value as DayOfWeek)
                                 }
-                                className={`rounded-[2px] border px-2 py-1 text-[11px] font-medium cursor-pointer focus:outline-none ${
-                                  isLeadCard
-                                    ? 'border-white/30 bg-[#4636d4] text-white'
-                                    : 'border-white/18 bg-[#171147] text-white'
-                                }`}
+                                className="rounded-[2px] border border-white/30 bg-[#4636d4] px-2 py-1 text-[11px] font-medium text-white cursor-pointer focus:outline-none"
                               >
                                 {DAYS_OF_WEEK.map((d) => (
-                                  <option key={d} value={d} className="bg-[#0e0930] text-white">
+                                  <option key={d} value={d} className="bg-[#3d2bc4] text-white">
                                     {d.slice(0, 3)}
                                   </option>
                                 ))}
@@ -341,28 +317,14 @@ export function StudyPlanPage({
                           </h3>
 
                           {/* Why learn it concise summary */}
-                          <p
-                            className={`mt-3 text-[14px] leading-[1.58] line-clamp-3 ${
-                              isLeadCard ? 'text-white/88' : 'text-white/68'
-                            }`}
-                          >
+                          <p className="mt-3 text-[14px] leading-[1.58] line-clamp-3 text-white/88">
                             {innovation.whyLearnIt}
                           </p>
                         </div>
 
                         {/* Card footer: Read brief, direct original link, Done toggle, Remove */}
-                        <div
-                          className={`flex items-center justify-between gap-2 pt-4 border-t ${
-                            isLeadCard ? 'border-white/20' : 'border-white/10'
-                          }`}
-                        >
-                          <span
-                            className={`inline-flex items-center gap-1 text-[13px] font-medium transition-colors ${
-                              isLeadCard
-                                ? 'text-white'
-                                : 'text-white/90 group-hover:text-[#a59bff]'
-                            }`}
-                          >
+                        <div className="flex items-center justify-between gap-2 pt-4 border-t border-white/20">
+                          <span className="inline-flex items-center gap-1 text-[13px] font-medium text-white transition-opacity group-hover:opacity-90">
                             Read brief
                             <ChevronRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
                           </span>
@@ -378,11 +340,7 @@ export function StudyPlanPage({
                                 rel="noopener noreferrer"
                                 title={`Open original source on ${innovation.sourceDomain ?? innovation.sourceLabel}`}
                                 aria-label={`Open original source for ${innovation.name}`}
-                                className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition-colors ${
-                                  isLeadCard
-                                    ? 'border-white/30 text-white hover:bg-white/15'
-                                    : 'border-white/18 text-white/70 hover:border-[#7b70ff] hover:text-white'
-                                }`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] border border-white/30 text-white hover:bg-white/15 transition-colors"
                               >
                                 <ArrowUpRight className="h-3.5 w-3.5" />
                               </a>
@@ -398,10 +356,8 @@ export function StudyPlanPage({
                               }
                               className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-[12px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                                 entry.completed
-                                  ? 'bg-[#5745e6]/30 text-[#d0caff] hover:bg-[#5745e6]/45'
-                                  : isLeadCard
-                                  ? 'bg-white text-[#110c34] hover:bg-[#f0efff]'
-                                  : 'border border-white/18 text-white/85 hover:border-[#7b70ff] hover:text-white'
+                                  ? 'bg-white/20 text-white hover:bg-white/30'
+                                  : 'bg-white text-[#110c34] hover:bg-[#f0efff]'
                               }`}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -412,11 +368,7 @@ export function StudyPlanPage({
                               type="button"
                               onClick={() => onRemove(innovation.id)}
                               aria-label={`Remove ${innovation.name} from study plan`}
-                              className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] transition-colors cursor-pointer ${
-                                isLeadCard
-                                  ? 'text-white/75 hover:bg-white/15 hover:text-white'
-                                  : 'text-white/50 hover:bg-white/10 hover:text-[#ff857d]'
-                              }`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-[2px] text-white/75 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
