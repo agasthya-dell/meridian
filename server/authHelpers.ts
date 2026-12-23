@@ -4,7 +4,8 @@ import type { Request, Response } from 'express';
 export const SESSION_COOKIE_NAME = 'meridian_session';
 export const OAUTH_STATE_COOKIE_NAME = 'meridian_oauth_state_nonce';
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const STATE_TTL_MS = OAUTH_STATE_TTL_MS;
 const MAX_PENDING_STATES = 2000;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_RATE_ENTRIES = 10000;
@@ -27,13 +28,33 @@ const globalStore = globalThis as typeof globalThis & {
 const pendingStates = (globalStore.__meridianOAuthStates ??= new Map());
 const authRateLimits = (globalStore.__meridianAuthRateLimits ??= new Map());
 
-export function getAppUrl(): string {
-  const raw = (process.env.APP_URL ?? 'http://localhost:3000').trim();
-  return raw.replace(/\/+$/, '');
+export function getAppUrl(req?: Request): string {
+  const explicit = (process.env.APP_URL ?? '').trim();
+  if (explicit) {
+    return explicit.replace(/\/+$/, '');
+  }
+  const prodVercel = (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '').trim();
+  if (prodVercel) {
+    return `https://${prodVercel.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  }
+  if (req) {
+    const fwdHost = req.headers['x-forwarded-host'];
+    const host =
+      typeof fwdHost === 'string' ? fwdHost.split(',')[0].trim() : req.headers.host;
+    if (host && /^[a-zA-Z0-9.:-]+$/.test(host)) {
+      const proto = shouldUseSecureCookie(req) ? 'https' : 'http';
+      return `${proto}://${host}`;
+    }
+  }
+  const previewVercel = (process.env.VERCEL_URL ?? '').trim();
+  if (previewVercel) {
+    return `https://${previewVercel.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  }
+  return 'http://localhost:3000';
 }
 
-export function getGoogleRedirectUri(): string {
-  return `${getAppUrl()}/auth/google/callback`;
+export function getGoogleRedirectUri(req?: Request): string {
+  return `${getAppUrl(req)}/auth/google/callback`;
 }
 
 export function isGoogleOAuthConfigured(): boolean {
@@ -45,6 +66,15 @@ export function isGoogleOAuthConfigured(): boolean {
 
 export function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function safeHexEquals(expectedHash: string, actualValue: string): boolean {
+  const expectedBuf = Buffer.from(expectedHash, 'utf8');
+  const actualBuf = Buffer.from(sha256Hex(actualValue), 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf)
+  );
 }
 
 function scryptAsync(password: string, salt: string, keylen: number): Promise<Buffer> {
@@ -270,12 +300,16 @@ export function checkAuthRateLimit(key: string, maxAttempts = 60): boolean {
   return true;
 }
 
-export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {
+export function renderOAuthCallbackHtml(
+  success: boolean,
+  errorMessage?: string,
+  req?: Request
+): string {
   const payload = success
     ? { type: 'OAUTH_AUTH_SUCCESS' }
     : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Google sign-in failed.' };
   const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c');
-  const targetOrigin = JSON.stringify(new URL(getAppUrl()).origin).replace(/</g, '\\u003c');
+  const targetOrigin = JSON.stringify(new URL(getAppUrl(req)).origin).replace(/</g, '\\u003c');
   const statusText = success
     ? 'Signed in successfully. You can close this window.'
     : 'Sign-in could not be completed. Please close this window and try again.';

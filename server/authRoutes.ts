@@ -4,12 +4,11 @@ import { DAYS_OF_WEEK, type DayOfWeek } from '../src/data/innovations.ts';
 import { sanitizeInnovationRecord } from '../src/utils/accountSync.ts';
 import {
   OAUTH_STATE_COOKIE_NAME,
+  OAUTH_STATE_TTL_MS,
   SESSION_COOKIE_NAME,
   checkAuthRateLimit,
   clearOAuthStateCookie,
   clearSessionCookie,
-  consumeOAuthState,
-  createOAuthState,
   createSessionToken,
   getCookieValue,
   getGoogleRedirectUri,
@@ -17,6 +16,7 @@ import {
   isGoogleOAuthConfigured,
   isTrustedMutationRequest,
   renderOAuthCallbackHtml,
+  safeHexEquals,
   setOAuthStateCookie,
   setSessionCookie,
   sha256Hex,
@@ -368,8 +368,8 @@ export function registerMongoAuthRoutes(app: Express): void {
     }
   });
 
-  // Google OAuth 2.0 popup initiation
-  app.get('/api/auth/google/url', (req, res) => {
+  // Google OAuth 2.0 popup initiation (state persisted in MongoDB for multi-instance/serverless safety)
+  app.get('/api/auth/google/url', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isMongoConfigured()) {
       res.status(503).json({ error: 'Connect MongoDB (MONGODB_URI) first to enable accounts.' });
@@ -377,25 +377,37 @@ export function registerMongoAuthRoutes(app: Express): void {
     }
     if (!isGoogleOAuthConfigured()) {
       res.status(503).json({
-        error: 'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in AI Studio Secrets.',
+        error: 'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your environment variables.',
       });
       return;
     }
 
-    const clientId = (process.env.GOOGLE_CLIENT_ID ?? '').trim();
-    const { state, nonce } = createOAuthState();
-    setOAuthStateCookie(req, res, nonce);
+    try {
+      const cols = await getMongoCollections();
+      const state = crypto.randomBytes(32).toString('hex');
+      const nonce = crypto.randomBytes(32).toString('hex');
+      await cols.oauthStates.insertOne({
+        stateHash: sha256Hex(state),
+        nonceHash: sha256Hex(nonce),
+        expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS),
+      });
 
-    const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: getGoogleRedirectUri(),
-      response_type: 'code',
-      scope: 'openid email profile',
-      state,
-      prompt: 'select_account',
-    });
+      const clientId = (process.env.GOOGLE_CLIENT_ID ?? '').trim();
+      setOAuthStateCookie(req, res, nonce);
 
-    res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: getGoogleRedirectUri(req),
+        response_type: 'code',
+        scope: 'openid email profile',
+        state,
+        prompt: 'select_account',
+      });
+
+      res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+    } catch {
+      res.status(503).json({ error: 'Could not start Google Sign-In right now. Please try again.' });
+    }
   });
 
   // Google OAuth 2.0 callback
@@ -408,21 +420,37 @@ export function registerMongoAuthRoutes(app: Express): void {
     const cookieNonce = getCookieValue(req, OAUTH_STATE_COOKIE_NAME);
     clearOAuthStateCookie(req, res);
 
-    if (!consumeOAuthState(incomingState, cookieNonce) || !incomingCode) {
+    if (!incomingState || !cookieNonce || !incomingCode || incomingState.length > 256) {
       res
         .status(400)
-        .send(renderOAuthCallbackHtml(false, 'Security check failed. Please retry Google Sign-In.'));
+        .send(renderOAuthCallbackHtml(false, 'Security check failed. Please retry Google Sign-In.', req));
       return;
     }
 
     if (!isMongoConfigured() || !isGoogleOAuthConfigured()) {
       res
         .status(503)
-        .send(renderOAuthCallbackHtml(false, 'Server authentication is not fully configured.'));
+        .send(renderOAuthCallbackHtml(false, 'Server authentication is not fully configured.', req));
       return;
     }
 
     try {
+      const cols = await getMongoCollections();
+      const consumedState = await cols.oauthStates.findOneAndDelete({
+        stateHash: sha256Hex(incomingState),
+      });
+
+      if (
+        !consumedState ||
+        consumedState.expiresAt.getTime() <= Date.now() ||
+        !safeHexEquals(consumedState.nonceHash, cookieNonce)
+      ) {
+        res
+          .status(400)
+          .send(renderOAuthCallbackHtml(false, 'Security check failed. Please retry Google Sign-In.', req));
+        return;
+      }
+
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
@@ -431,21 +459,21 @@ export function registerMongoAuthRoutes(app: Express): void {
           code: incomingCode,
           client_id: (process.env.GOOGLE_CLIENT_ID ?? '').trim(),
           client_secret: (process.env.GOOGLE_CLIENT_SECRET ?? '').trim(),
-          redirect_uri: getGoogleRedirectUri(),
+          redirect_uri: getGoogleRedirectUri(req),
           grant_type: 'authorization_code',
         }),
       });
       if (!tokenRes.ok) {
         res
           .status(401)
-          .send(renderOAuthCallbackHtml(false, 'Could not exchange Google sign-in token.'));
+          .send(renderOAuthCallbackHtml(false, 'Could not exchange Google sign-in token.', req));
         return;
       }
       const tokenData = (await tokenRes.json()) as { access_token?: string };
       if (!tokenData.access_token) {
         res
           .status(401)
-          .send(renderOAuthCallbackHtml(false, 'Google did not return an access token.'));
+          .send(renderOAuthCallbackHtml(false, 'Google did not return an access token.', req));
         return;
       }
 
@@ -456,7 +484,7 @@ export function registerMongoAuthRoutes(app: Express): void {
       if (!profileRes.ok) {
         res
           .status(401)
-          .send(renderOAuthCallbackHtml(false, 'Could not verify your Google profile.'));
+          .send(renderOAuthCallbackHtml(false, 'Could not verify your Google profile.', req));
         return;
       }
       const profile = (await profileRes.json()) as {
@@ -469,11 +497,10 @@ export function registerMongoAuthRoutes(app: Express): void {
       if (!profile.sub || !profile.email || !profile.email_verified) {
         res
           .status(401)
-          .send(renderOAuthCallbackHtml(false, 'A verified Google email address is required.'));
+          .send(renderOAuthCallbackHtml(false, 'A verified Google email address is required.', req));
         return;
       }
 
-      const cols = await getMongoCollections();
       const emailNormalized = profile.email.trim().toLowerCase();
       const now = new Date();
 
@@ -516,11 +543,11 @@ export function registerMongoAuthRoutes(app: Express): void {
       }
 
       await createAndAttachSession(req, res, cols, user.id);
-      res.send(renderOAuthCallbackHtml(true));
+      res.send(renderOAuthCallbackHtml(true, undefined, req));
     } catch {
       res
         .status(500)
-        .send(renderOAuthCallbackHtml(false, 'Could not complete Google Sign-In.'));
+        .send(renderOAuthCallbackHtml(false, 'Could not complete Google Sign-In.', req));
     }
   });
 

@@ -40,15 +40,23 @@ export interface StudyPlanDoc {
   updatedAt: Date;
 }
 
+export interface OAuthStateDoc {
+  stateHash: string;
+  nonceHash: string;
+  expiresAt: Date;
+}
+
 export interface MongoCollections {
   db: Db;
   users: Collection<UserDoc>;
   sessions: Collection<SessionDoc>;
+  oauthStates: Collection<OAuthStateDoc>;
   savedArticles: Collection<SavedArticleDoc>;
   studyPlan: Collection<StudyPlanDoc>;
 }
 
 const DEFAULT_DB_NAME = 'meridian';
+const IS_SERVERLESS = process.env.VERCEL === '1';
 
 let activeClient: MongoClient | null = null;
 let clientPromise: Promise<MongoClient> | null = null;
@@ -84,7 +92,7 @@ export async function getMongoCollections(): Promise<MongoCollections> {
   const uri = getMongoUri();
   if (!uri) {
     mongoReady = false;
-    throw new Error('MongoDB is not connected yet. Add MONGODB_URI in AI Studio Secrets.');
+    throw new Error('MongoDB is not connected yet. Add MONGODB_URI to your environment variables.');
   }
 
   if (collectionsPromise) {
@@ -97,8 +105,8 @@ export async function getMongoCollections(): Promise<MongoCollections> {
         serverSelectionTimeoutMS: 8000,
         connectTimeoutMS: 8000,
         socketTimeoutMS: 20000,
-        maxPoolSize: 50,
-        minPoolSize: 2,
+        maxPoolSize: IS_SERVERLESS ? 10 : 50,
+        minPoolSize: IS_SERVERLESS ? 0 : 2,
         maxIdleTimeMS: 60000,
         retryWrites: true,
         retryReads: true,
@@ -128,6 +136,7 @@ export async function getMongoCollections(): Promise<MongoCollections> {
 
     const users = db.collection<UserDoc>('users');
     const sessions = db.collection<SessionDoc>('sessions');
+    const oauthStates = db.collection<OAuthStateDoc>('oauth_states');
     const savedArticles = db.collection<SavedArticleDoc>('saved_articles');
     const studyPlan = db.collection<StudyPlanDoc>('study_plan_entries');
 
@@ -138,6 +147,8 @@ export async function getMongoCollections(): Promise<MongoCollections> {
       users.createIndex({ googleSub: 1 }, { unique: true, sparse: true }),
       sessions.createIndex({ tokenHash: 1 }, { unique: true }),
       sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      oauthStates.createIndex({ stateHash: 1 }, { unique: true }),
+      oauthStates.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       savedArticles.createIndex({ userId: 1, articleId: 1 }, { unique: true }),
       savedArticles.createIndex({ userId: 1, createdAt: -1 }),
       studyPlan.createIndex({ userId: 1, innovationId: 1 }, { unique: true }),
@@ -145,7 +156,7 @@ export async function getMongoCollections(): Promise<MongoCollections> {
     ]);
 
     mongoReady = true;
-    return { db, users, sessions, savedArticles, studyPlan };
+    return { db, users, sessions, oauthStates, savedArticles, studyPlan };
   })().catch((err) => {
     mongoReady = false;
     collectionsPromise = null;
