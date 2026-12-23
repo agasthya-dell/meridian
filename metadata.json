@@ -1,0 +1,6 @@
+{
+  "name": "Personal Intelligence",
+  "description": "Discover new technologies, breakthrough innovations, and ideas shaping tomorrow — and curate them into a focused weekly study plan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
