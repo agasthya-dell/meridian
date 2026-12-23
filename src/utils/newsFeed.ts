@@ -20,6 +20,79 @@ export const FEED_CATEGORIES: readonly ('All' | FeedCategory)[] = [
   'Science',
 ] as const;
 
+export type CountryCode =
+  | 'GLOBAL'
+  | 'US'
+  | 'IN'
+  | 'GB'
+  | 'DE'
+  | 'JP'
+  | 'FR'
+  | 'CA'
+  | 'AU'
+  | 'SG'
+  | 'KR'
+  | 'BR'
+  | 'NL'
+  | 'SE'
+  | 'IL'
+  | 'AE';
+
+export interface CountryOption {
+  code: CountryCode;
+  label: string;
+  hl?: string;
+  gl?: string;
+  ceid?: string;
+}
+
+export const COUNTRY_OPTIONS: readonly CountryOption[] = [
+  { code: 'GLOBAL', label: 'All Countries' },
+  { code: 'US', label: 'United States', hl: 'en-US', gl: 'US', ceid: 'US:en' },
+  { code: 'IN', label: 'India', hl: 'en-IN', gl: 'IN', ceid: 'IN:en' },
+  { code: 'GB', label: 'United Kingdom', hl: 'en-GB', gl: 'GB', ceid: 'GB:en' },
+  { code: 'DE', label: 'Germany', hl: 'en-DE', gl: 'DE', ceid: 'DE:en' },
+  { code: 'JP', label: 'Japan', hl: 'en-JP', gl: 'JP', ceid: 'JP:en' },
+  { code: 'FR', label: 'France', hl: 'en-FR', gl: 'FR', ceid: 'FR:en' },
+  { code: 'CA', label: 'Canada', hl: 'en-CA', gl: 'CA', ceid: 'CA:en' },
+  { code: 'AU', label: 'Australia', hl: 'en-AU', gl: 'AU', ceid: 'AU:en' },
+  { code: 'SG', label: 'Singapore', hl: 'en-SG', gl: 'SG', ceid: 'SG:en' },
+  { code: 'KR', label: 'South Korea', hl: 'en-KR', gl: 'KR', ceid: 'KR:en' },
+  { code: 'BR', label: 'Brazil', hl: 'en-BR', gl: 'BR', ceid: 'BR:en' },
+  { code: 'NL', label: 'Netherlands', hl: 'en-NL', gl: 'NL', ceid: 'NL:en' },
+  { code: 'SE', label: 'Sweden', hl: 'en-SE', gl: 'SE', ceid: 'SE:en' },
+  { code: 'IL', label: 'Israel', hl: 'en-IL', gl: 'IL', ceid: 'IL:en' },
+  { code: 'AE', label: 'UAE', hl: 'en-AE', gl: 'AE', ceid: 'AE:en' },
+] as const;
+
+const COUNTRY_CODE_SET = new Set<string>(COUNTRY_OPTIONS.map((c) => c.code));
+
+export function normalizeCountryCode(raw: unknown): CountryCode {
+  if (typeof raw !== 'string') return 'GLOBAL';
+  const upper = raw.trim().toUpperCase();
+  return COUNTRY_CODE_SET.has(upper) ? (upper as CountryCode) : 'GLOBAL';
+}
+
+export function getCountryOption(code: CountryCode): CountryOption {
+  return COUNTRY_OPTIONS.find((c) => c.code === code) ?? COUNTRY_OPTIONS[0];
+}
+
+export type TimeframeFilter = 'all' | '24h' | '7d' | '30d';
+export type SortOption = 'newest' | 'oldest' | 'source';
+
+export const TIMEFRAME_OPTIONS: readonly { value: TimeframeFilter; label: string }[] = [
+  { value: 'all', label: 'Any time' },
+  { value: '24h', label: 'Last 24h' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+] as const;
+
+export const SORT_OPTIONS: readonly { value: SortOption; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'source', label: 'By source' },
+] as const;
+
 /** Strictly allow only http/https external links to prevent unsafe URL schemes. */
 export function sanitizeExternalUrl(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
@@ -149,6 +222,7 @@ export interface RssParsedItem {
   link: string;
   description: string;
   pubDate: string;
+  sourceName?: string;
 }
 
 function matchTag(block: string, tag: string): string {
@@ -177,8 +251,9 @@ export function parseFeedXml(xml: string, maxItems = 18): RssParsedItem[] {
       matchTag(block, 'pubDate') || matchTag(block, 'dc:date'),
       80
     );
+    const sourceName = stripHtmlToText(matchTag(block, 'source'), 80) || undefined;
     if (title && link) {
-      results.push({ title, link, description, pubDate });
+      results.push({ title, link, description, pubDate, sourceName });
     }
   }
 
@@ -238,4 +313,69 @@ export function stableArticleId(source: string, url: string): string {
     hash = (hash * 31 + url.charCodeAt(i)) >>> 0;
   }
   return `${slug}-${hash.toString(36)}`;
+}
+
+export interface FilterableArticle {
+  id: string;
+  name: string;
+  shortDescription: string;
+  sourceLabel: string;
+  category: FeedCategory;
+  releaseIso: string;
+}
+
+const TIMEFRAME_MS: Record<Exclude<TimeframeFilter, 'all'>, number> = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+};
+
+/** Pure filter + sort pipeline shared by UI and unit tests. */
+export function filterAndSortFeed<T extends FilterableArticle>(
+  items: T[],
+  options: {
+    category: 'All' | FeedCategory;
+    query: string;
+    timeframe: TimeframeFilter;
+    sort: SortOption;
+    nowMs?: number;
+  }
+): T[] {
+  const nowMs = options.nowMs ?? Date.now();
+  const q = options.query.trim().toLowerCase();
+  const maxAgeMs =
+    options.timeframe === 'all' ? null : TIMEFRAME_MS[options.timeframe];
+
+  const filtered = items.filter((item) => {
+    if (options.category !== 'All' && item.category !== options.category) {
+      return false;
+    }
+    if (maxAgeMs !== null) {
+      const ts = new Date(item.releaseIso).getTime();
+      if (Number.isNaN(ts) || nowMs - ts > maxAgeMs) {
+        return false;
+      }
+    }
+    if (q) {
+      const hay = `${item.name} ${item.shortDescription} ${item.sourceLabel} ${item.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const sorted = [...filtered];
+  if (options.sort === 'oldest') {
+    sorted.sort((a, b) => new Date(a.releaseIso).getTime() - new Date(b.releaseIso).getTime());
+  } else if (options.sort === 'source') {
+    sorted.sort((a, b) => {
+      const cmp = a.sourceLabel.localeCompare(b.sourceLabel);
+      return cmp !== 0
+        ? cmp
+        : new Date(b.releaseIso).getTime() - new Date(a.releaseIso).getTime();
+    });
+  } else {
+    sorted.sort((a, b) => new Date(b.releaseIso).getTime() - new Date(a.releaseIso).getTime());
+  }
+
+  return sorted;
 }

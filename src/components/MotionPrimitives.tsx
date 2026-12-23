@@ -78,6 +78,8 @@ export function InteractiveModuleCard({
   const sheenColor =
     tone === 'light'
       ? 'rgba(87, 69, 230, 0.08)'
+      : tone === 'frosted-dark'
+      ? 'rgba(145, 136, 255, 0.13)'
       : 'rgba(255, 255, 255, 0.16)';
 
   return (

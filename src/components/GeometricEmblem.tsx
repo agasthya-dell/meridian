@@ -151,11 +151,11 @@ export function GeometricEmblem({ variant, size = 40 }: EmblemProps) {
   const cx = 24;
   const cy = 24;
   const layers = [
-    { z: -6, opacity: 0.55, color: '#2b2450' },
-    { z: -3, opacity: 0.72, color: '#1b1636' },
-    { z: 0, opacity: 0.96, color: '#0d0b1a' },
-    { z: 3, opacity: 0.85, color: '#16122c' },
-    { z: 6, opacity: 0.65, color: '#393166' },
+    { z: -6, opacity: 0.42, color: '#45389c' },
+    { z: -3, opacity: 0.62, color: '#5b4de0' },
+    { z: 0, opacity: 0.92, color: '#7d72ff' },
+    { z: 3, opacity: 0.78, color: '#a59bff' },
+    { z: 6, opacity: 0.55, color: '#d4cfff' },
   ];
 
   return (

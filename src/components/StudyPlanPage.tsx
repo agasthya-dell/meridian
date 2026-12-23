@@ -158,23 +158,23 @@ export function StudyPlanPage({
         </div>
       </section>
 
-      {/* 2. SINGLE UNIFIED STUDY QUEUE — matching Daily Tech Feed layout */}
+      {/* 2. SINGLE UNIFIED STUDY QUEUE — matching dark midnight-black Daily Tech Feed */}
       <section
         id="study-plan-grid"
         data-stage-act="stream"
-        className="relative z-10 min-h-[70vh] border-t border-[#e5e4f2]/70"
+        className="relative z-10 min-h-[70vh] border-t border-white/10"
         style={{
           background:
-            'linear-gradient(180deg, rgba(250,250,254,0.90) 0%, rgba(250,250,254,0.80) 55%, rgba(245,245,249,0.90) 100%)',
+            'linear-gradient(180deg, rgba(8,4,36,0.34) 0%, rgba(8,4,36,0.12) 48%, rgba(8,4,36,0.28) 100%)',
         }}
       >
         <div className="mx-auto max-w-[1400px] px-6 py-12 md:px-14 md:py-16">
           {items.length === 0 ? (
-            <div className="rounded-[6px] border border-[#e4e3ef] bg-white/95 px-8 py-20 text-center">
-              <h2 className="font-display text-[30px] md:text-[36px] font-normal tracking-[-0.03em] text-[#110c34]">
+            <div className="rounded-[6px] border border-white/12 bg-[#120d36]/85 px-8 py-20 text-center">
+              <h2 className="font-display text-[30px] md:text-[36px] font-normal tracking-[-0.03em] text-white">
                 Your study plan is empty.
               </h2>
-              <p className="mx-auto mt-3 max-w-[500px] text-[15px] leading-[1.6] text-[#110c34]/72">
+              <p className="mx-auto mt-3 max-w-[500px] text-[15px] leading-[1.6] text-white/68">
                 No generic courses are added automatically. Pick a few new
                 technologies or breakthroughs from the Daily Tech Feed to build
                 your focused queue.
@@ -182,7 +182,7 @@ export function StudyPlanPage({
               <button
                 type="button"
                 onClick={onBrowseInnovations}
-                className="mt-8 inline-flex items-center justify-center rounded-[2px] bg-[#5745e6] px-7 py-3 text-[15px] font-medium text-white hover:bg-[#4635d1] transition-colors cursor-pointer"
+                className="mt-8 inline-flex items-center justify-center rounded-[2px] bg-[#6e63ff] px-7 py-3 text-[15px] font-medium text-white hover:bg-[#7f75ff] transition-colors cursor-pointer"
               >
                 Explore Daily Tech Feed
               </button>
@@ -190,12 +190,12 @@ export function StudyPlanPage({
           ) : (
             <>
               {/* Unified header bar */}
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between pb-7 border-b border-[#e3e2f0]">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between pb-7 border-b border-white/12">
                 <div>
-                  <h2 className="font-display text-[clamp(2rem,3.4vw,2.85rem)] font-normal leading-[1.08] tracking-[-0.03em] text-[#110c34]">
+                  <h2 className="font-display text-[clamp(2rem,3.4vw,2.85rem)] font-normal leading-[1.08] tracking-[-0.03em] text-white">
                     Study Queue
                   </h2>
-                  <p className="mt-2 text-[14px] md:text-[15px] text-[#110c34]/66 tabular-nums">
+                  <p className="mt-2 text-[14px] md:text-[15px] text-white/65 tabular-nums">
                     {orderedItems.length} {orderedItems.length === 1 ? 'topic' : 'topics'}
                     {' · '}
                     {formatHours(summary.remainingHours)} remaining
@@ -221,7 +221,7 @@ export function StudyPlanPage({
                         className={`relative rounded-[2px] px-3.5 py-2 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           active
                             ? 'text-white'
-                            : 'bg-white/90 border border-[#e5e4f0] text-[#110c34]/76 hover:border-[#5745e6]/40 hover:text-[#110c34]'
+                            : 'bg-[#120d36]/75 border border-white/12 text-white/75 hover:border-[#6e63ff]/60 hover:text-white'
                         }`}
                       >
                         {active && (
@@ -251,13 +251,13 @@ export function StudyPlanPage({
                   return (
                     <InteractiveModuleCard
                       key={innovation.id}
-                      tone={isLeadCard ? 'violet-solid' : 'light'}
+                      tone={isLeadCard ? 'violet-solid' : 'frosted-dark'}
                       delay={Math.min(0.24, idx * 0.05)}
-                      className={`rounded-[6px] p-6 md:p-7 min-h-[276px] cursor-pointer transition-shadow hover:shadow-[0_20px_48px_-24px_rgba(32,20,120,0.28)] ${
+                      className={`rounded-[6px] p-6 md:p-7 min-h-[276px] cursor-pointer transition-all hover:shadow-[0_20px_48px_-24px_rgba(87,69,230,0.45)] ${
                         isLeadCard
-                          ? 'bg-gradient-to-br from-[#5d4cf0] to-[#4332cf] text-white'
-                          : 'border border-[#e5e4f0] bg-white/95 text-[#110c34]'
-                      } ${entry.completed ? 'opacity-70' : 'opacity-100'}`}
+                          ? 'bg-gradient-to-br from-[#5d4cf0]/92 to-[#4332cf]/92 backdrop-blur-md text-white border border-white/20'
+                          : 'border border-white/16 bg-[#0d0830]/64 backdrop-blur-md text-white hover:border-white/30 hover:bg-[#140e42]/76'
+                      } ${entry.completed ? 'opacity-65' : 'opacity-100'}`}
                     >
                       <div
                         role="button"
@@ -281,21 +281,21 @@ export function StudyPlanPage({
                               />
                               <div
                                 className={`min-w-0 truncate text-[12px] font-medium ${
-                                  isLeadCard ? 'text-white/85' : 'text-[#5745e6]'
+                                  isLeadCard ? 'text-white/85' : 'text-[#a59bff]'
                                 }`}
                               >
                                 {innovation.category}
                                 <span
                                   aria-hidden="true"
                                   className={`mx-1.5 ${
-                                    isLeadCard ? 'text-white/40' : 'text-[#110c34]/25'
+                                    isLeadCard ? 'text-white/40' : 'text-white/25'
                                   }`}
                                 >
                                   ·
                                 </span>
                                 <span
                                   className={`tabular-nums ${
-                                    isLeadCard ? 'text-white/80' : 'text-[#110c34]/60'
+                                    isLeadCard ? 'text-white/80' : 'text-white/62'
                                   }`}
                                 >
                                   {formatHours(innovation.estimatedHours)}
@@ -319,11 +319,11 @@ export function StudyPlanPage({
                                 className={`rounded-[2px] border px-2 py-1 text-[11px] font-medium cursor-pointer focus:outline-none ${
                                   isLeadCard
                                     ? 'border-white/30 bg-[#4636d4] text-white'
-                                    : 'border-[#e0dfec] bg-[#f7f7fb] text-[#110c34]'
+                                    : 'border-white/18 bg-[#171147] text-white'
                                 }`}
                               >
                                 {DAYS_OF_WEEK.map((d) => (
-                                  <option key={d} value={d}>
+                                  <option key={d} value={d} className="bg-[#0e0930] text-white">
                                     {d.slice(0, 3)}
                                   </option>
                                 ))}
@@ -333,7 +333,7 @@ export function StudyPlanPage({
 
                           {/* Technology headline */}
                           <h3
-                            className={`mt-5 font-display text-[20px] md:text-[21px] font-normal leading-[1.24] tracking-[-0.02em] line-clamp-2 ${
+                            className={`mt-5 font-display text-[20px] md:text-[21px] font-normal leading-[1.24] tracking-[-0.02em] line-clamp-2 text-white ${
                               entry.completed ? 'line-through decoration-current/50' : ''
                             }`}
                           >
@@ -343,7 +343,7 @@ export function StudyPlanPage({
                           {/* Why learn it concise summary */}
                           <p
                             className={`mt-3 text-[14px] leading-[1.58] line-clamp-3 ${
-                              isLeadCard ? 'text-white/88' : 'text-[#110c34]/72'
+                              isLeadCard ? 'text-white/88' : 'text-white/68'
                             }`}
                           >
                             {innovation.whyLearnIt}
@@ -353,14 +353,14 @@ export function StudyPlanPage({
                         {/* Card footer: Read brief, direct original link, Done toggle, Remove */}
                         <div
                           className={`flex items-center justify-between gap-2 pt-4 border-t ${
-                            isLeadCard ? 'border-white/20' : 'border-[#efeff7]'
+                            isLeadCard ? 'border-white/20' : 'border-white/10'
                           }`}
                         >
                           <span
                             className={`inline-flex items-center gap-1 text-[13px] font-medium transition-colors ${
                               isLeadCard
                                 ? 'text-white'
-                                : 'text-[#110c34] group-hover:text-[#5745e6]'
+                                : 'text-white/90 group-hover:text-[#a59bff]'
                             }`}
                           >
                             Read brief
@@ -381,7 +381,7 @@ export function StudyPlanPage({
                                 className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition-colors ${
                                   isLeadCard
                                     ? 'border-white/30 text-white hover:bg-white/15'
-                                    : 'border-[#e2e1ee] text-[#110c34]/65 hover:border-[#5745e6] hover:text-[#5745e6]'
+                                    : 'border-white/18 text-white/70 hover:border-[#7b70ff] hover:text-white'
                                 }`}
                               >
                                 <ArrowUpRight className="h-3.5 w-3.5" />
@@ -398,10 +398,10 @@ export function StudyPlanPage({
                               }
                               className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-[12px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                                 entry.completed
-                                  ? 'bg-[#110c34] text-white hover:bg-[#2a2258]'
+                                  ? 'bg-[#5745e6]/30 text-[#d0caff] hover:bg-[#5745e6]/45'
                                   : isLeadCard
                                   ? 'bg-white text-[#110c34] hover:bg-[#f0efff]'
-                                  : 'border border-[#e2e1ee] text-[#110c34]/80 hover:border-[#5745e6] hover:text-[#5745e6]'
+                                  : 'border border-white/18 text-white/85 hover:border-[#7b70ff] hover:text-white'
                               }`}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -415,7 +415,7 @@ export function StudyPlanPage({
                               className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] transition-colors cursor-pointer ${
                                 isLeadCard
                                   ? 'text-white/75 hover:bg-white/15 hover:text-white'
-                                  : 'text-[#110c34]/45 hover:bg-[#f4f4f9] hover:text-[#b42318]'
+                                  : 'text-white/50 hover:bg-white/10 hover:text-[#ff857d]'
                               }`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />

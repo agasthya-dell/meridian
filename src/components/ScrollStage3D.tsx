@@ -156,21 +156,21 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
           float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 2.1);
 
           // Rich CEMIAR midnight-indigo -> electric violet -> glowing periwinkle
-          vec3 darkValley = mix(vec3(0.05, 0.02, 0.28), vec3(0.56, 0.50, 0.96), uLightTint);
-          vec3 darkMid = mix(vec3(0.24, 0.14, 0.86), vec3(0.76, 0.72, 1.00), uLightTint);
-          vec3 darkCrest = mix(vec3(0.54, 0.45, 1.00), vec3(0.95, 0.94, 1.00), uLightTint);
+          vec3 darkValley = mix(vec3(0.07, 0.03, 0.36), vec3(0.56, 0.50, 0.96), uLightTint);
+          vec3 darkMid = mix(vec3(0.32, 0.20, 0.94), vec3(0.76, 0.72, 1.00), uLightTint);
+          vec3 darkCrest = mix(vec3(0.64, 0.56, 1.00), vec3(0.95, 0.94, 1.00), uLightTint);
 
           float band = clamp(vFlute * 0.72 + diff * 0.32, 0.0, 1.0);
-          vec3 col = mix(darkValley, darkMid, smoothstep(0.05, 0.58, band));
-          col = mix(col, darkCrest, smoothstep(0.54, 0.98, band));
+          vec3 col = mix(darkValley, darkMid, smoothstep(0.05, 0.56, band));
+          col = mix(col, darkCrest, smoothstep(0.50, 0.96, band));
 
           // Luminous soft-focus studio glow along curved ribs
-          vec3 glowTint = mix(vec3(0.56, 0.48, 1.0), vec3(0.96, 0.95, 1.0), uLightTint);
-          col += glowTint * (spec * 0.48 + rimSpec * 0.26 + fresnel * 0.36);
+          vec3 glowTint = mix(vec3(0.66, 0.58, 1.0), vec3(0.96, 0.95, 1.0), uLightTint);
+          col += glowTint * (spec * 0.56 + rimSpec * 0.34 + fresnel * 0.44);
 
           // Feather outer silhouette generously so edges dissolve organically (no harsh cutout)
           float edgeSoft = smoothstep(0.05, 0.44, max(dot(n, viewDir), 0.0));
-          float alpha = uOpacity * mix(0.14, 1.0, edgeSoft) * mix(0.84, 1.0, uLightTint < 0.05 ? 1.0 : 0.72);
+          float alpha = uOpacity * mix(0.16, 1.0, edgeSoft) * mix(0.90, 1.0, uLightTint < 0.05 ? 1.0 : 0.72);
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -356,20 +356,20 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
       transparent: true,
       opacity: 0.0,
       depthWrite: true,
-      emissive: 0x26148e,
-      emissiveIntensity: 0.45,
+      emissive: 0x4229e6,
+      emissiveIntensity: 0.72,
     });
     const ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, RING_COUNT);
     ringMesh.frustumCulled = false;
     ringMesh.renderOrder = 4;
 
-    const cDeep = new THREE.Color(0x160868);
-    const cMid = new THREE.Color(0x4f38e6);
-    const cBright = new THREE.Color(0x887cff);
+    const cDeep = new THREE.Color(0x2a14a8);
+    const cMid = new THREE.Color(0x634bff);
+    const cBright = new THREE.Color(0xa69aff);
     for (let i = 0; i < RING_COUNT; i++) {
       const t = i / (RING_COUNT - 1);
       const ridge = 0.5 + 0.5 * Math.sin(i * 1.15);
-      _color.copy(cDeep).lerp(cMid, 0.35 + ridge * 0.45).lerp(cBright, t * 0.18 * ridge);
+      _color.copy(cDeep).lerp(cMid, 0.4 + ridge * 0.45).lerp(cBright, t * 0.25 * ridge);
       ringMesh.setColorAt(i, _color);
     }
     if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
@@ -573,20 +573,19 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
         const streamW = state.streamW;
         const streamPhase = state.streamProgress;
 
-        // Smoothly morph stage background color across acts (#080424 -> #120752 -> #f5f5f9 -> #fafafe)
+        // Keep deep midnight-black stage background (#080424) seamlessly matching the hero page
         const totalBg = Math.max(0.001, heroW + silkW + coilW + streamW);
-        const targetBgR = (heroW * 8 + silkW * 18 + coilW * 245 + streamW * 250) / totalBg;
-        const targetBgG = (heroW * 4 + silkW * 7 + coilW * 245 + streamW * 250) / totalBg;
-        const targetBgB = (heroW * 36 + silkW * 82 + coilW * 249 + streamW * 254) / totalBg;
+        const targetBgR = (heroW * 8 + silkW * 12 + coilW * 8 + streamW * 8) / totalBg;
+        const targetBgG = (heroW * 4 + silkW * 6 + coilW * 4 + streamW * 4) / totalBg;
+        const targetBgB = (heroW * 36 + silkW * 54 + coilW * 36 + streamW * 36) / totalBg;
         state.bgR = THREE.MathUtils.damp(state.bgR, targetBgR, 10.5, dt);
         state.bgG = THREE.MathUtils.damp(state.bgG, targetBgG, 10.5, dt);
         state.bgB = THREE.MathUtils.damp(state.bgB, targetBgB, 10.5, dt);
         container.style.backgroundColor = `rgb(${Math.round(state.bgR)}, ${Math.round(state.bgG)}, ${Math.round(state.bgB)})`;
 
-        // Graceful lateral choreography across Innovations 01–08 with zero cloned canvases
+        // Graceful lateral choreography across the unified dark feed with zero cloned canvases
         const sweepX = Math.sin(streamPhase * Math.PI * 3.5 + Math.PI * 0.5) * (isNarrow ? 1.0 : 2.85);
         const sweepY = Math.cos(streamPhase * Math.PI * 3.5) * 0.62;
-        const streamTint = 0.5 + 0.5 * Math.cos(streamPhase * Math.PI * 7.0);
 
         const blendSum = Math.max(0.001, heroW + streamW);
         const goalX =
@@ -623,20 +622,20 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
 
         // Strict single-actor dominance so fading actors never clip each other in the depth buffer
         const midSuppress = Math.max(silkW, coilW);
-        const torusAlpha = Math.max(heroW, streamW * 0.86) * (1 - smoothstep(0.08, 0.42, midSuppress));
+        const torusAlpha = Math.max(heroW, streamW * 0.98) * (1 - smoothstep(0.08, 0.42, midSuppress));
         torusGroup.visible = torusAlpha > 0.04;
         torusMat.depthWrite = torusAlpha > 0.82 && midSuppress < 0.05;
         torusUniforms.uTime.value = state.time;
         torusUniforms.uOpacity.value = torusAlpha;
-        torusUniforms.uLightTint.value = streamW * (0.24 + streamTint * 0.66);
+        torusUniforms.uLightTint.value = 0.0;
         torusUniforms.uPointer.value.set(state.ptrX, state.ptrY);
-        const domeAlpha = heroW * (1 - smoothstep(0.05, 0.35, midSuppress));
+        const domeAlpha = Math.max(heroW, streamW * 0.82) * (1 - smoothstep(0.05, 0.35, midSuppress));
         domeDisc.visible = domeAlpha > 0.02;
         domeUniforms.uOpacity.value = domeAlpha;
-        domeUniforms.uLightTint.value = streamW;
+        domeUniforms.uLightTint.value = 0.0;
         haloPlane.visible = domeAlpha > 0.02;
         haloUniforms.uOpacity.value = domeAlpha;
-        haloUniforms.uLightTint.value = streamW;
+        haloUniforms.uLightTint.value = 0.0;
 
         // Silk Wave Actor — vividly fills Act 2
         const silkAlpha = Math.min(1, silkW * 1.12) * (1 - smoothstep(0.55, 0.95, coilW));
@@ -648,7 +647,7 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
         silkMesh.rotation.y = state.ptrX * 0.07 + state.dragRotY * 0.2;
         silkMesh.position.y = state.scrollVel * -0.45;
 
-        // Ribbed Violet Coil Actor — bold sweep across Act 3 Breakthroughs (clean crisp #f5f5f9)
+        // Ribbed Violet Coil Actor — bold sweep across dark backdrop
         const coilAlpha = Math.min(1, coilW * 1.15);
         coilGroup.visible = coilAlpha > 0.06;
         ringMat.opacity = coilAlpha;
@@ -661,15 +660,15 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
           updateCoil(state.time, state.ptrX, state.ptrY, s);
         }
       } else {
-        // Study Plan: clean handoff between Hero turbine torus and sweeping diagonal coil (zero depth clash)
+        // Study Plan: clean handoff between Hero turbine torus and sweeping diagonal coil on dark #080424
         const rawHero = measureSectionWeight('[data-stage-act="hero"]');
         state.heroW = THREE.MathUtils.damp(state.heroW, rawHero, 9.0, dt);
         const heroW = state.heroW;
         const coilW = Math.max(0, 1 - smoothstep(0.35, 0.85, heroW));
 
-        const targetBgR = heroW * 8 + (1 - heroW) * 246;
-        const targetBgG = heroW * 4 + (1 - heroW) * 246;
-        const targetBgB = heroW * 36 + (1 - heroW) * 252;
+        const targetBgR = 8;
+        const targetBgG = 4;
+        const targetBgB = 36;
         state.bgR = THREE.MathUtils.damp(state.bgR, targetBgR, 8.5, dt);
         state.bgG = THREE.MathUtils.damp(state.bgG, targetBgG, 8.5, dt);
         state.bgB = THREE.MathUtils.damp(state.bgB, targetBgB, 8.5, dt);
@@ -693,9 +692,9 @@ export function ScrollStage3D({ page }: ScrollStage3DProps) {
         silkMesh.visible = false;
 
         coilGroup.visible = coilW > 0.05;
-        ringMat.opacity = coilW * 0.58;
+        ringMat.opacity = coilW * 0.94;
         ringMat.depthWrite = coilW > 0.85 && heroW < 0.05;
-        coilSpineMat.opacity = coilW * 0.48;
+        coilSpineMat.opacity = coilW * 0.78;
         coilGroup.position.y = (0.5 - s) * 1.6 - state.scrollVel * 0.5;
         coilGroup.rotation.z = -0.25 + s * 0.45;
         coilGroup.rotation.x = state.ptrY * 0.08 + state.dragRotX * 0.25;

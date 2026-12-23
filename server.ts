@@ -12,41 +12,45 @@ import {
 import {
   classifyTechCategory,
   extractDomainLabel,
+  getCountryOption,
+  normalizeCountryCode,
   normalizeTitleKey,
   normalizeUrlKey,
   parseFeedXml,
   sanitizeExternalUrl,
   stableArticleId,
   stripHtmlToText,
+  type CountryCode,
 } from './src/utils/newsFeed.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number.parseInt(process.env.PORT ?? '3000', 10) || 3000;
-const REFRESH_INTERVAL_MS = 30 * 60 * 1000; // Auto-refresh 24/7 every 30 minutes
-const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000; // Prevent upstream hammering on manual refresh
-const FETCH_TIMEOUT_MS = 8000;
+const REFRESH_INTERVAL_MS = 30 * 60 * 1000; // Runs 24/7 and refreshes automatically every 30 minutes
+const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000;
+const FETCH_TIMEOUT_MS = 8500;
 const MAX_ITEMS_PER_FEED = 16;
-const MAX_TOTAL_ITEMS = 64;
+const MAX_ITEMS_PER_COUNTRY = 36;
+const MAX_TOTAL_GLOBAL_ITEMS = 64;
 
 interface FeedSourceConfig {
   id: string;
   label: string;
-  kind: 'rss' | 'hn' | 'devto';
+  kind: 'rss' | 'hn';
   url: string;
 }
 
 /**
- * Static allowlist of verified worldwide technology news & engineering publications.
- * No user-supplied URLs are ever fetched by the server.
+ * Static allowlist of worldwide technology news & engineering publications.
+ * Zero user-supplied URLs are ever fetched by the server.
  */
 const GLOBAL_FEED_SOURCES: readonly FeedSourceConfig[] = [
   {
     id: 'hn',
     label: 'Hacker News',
     kind: 'hn',
-    url: 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=20',
+    url: 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=24',
   },
   {
     id: 'techcrunch',
@@ -58,7 +62,7 @@ const GLOBAL_FEED_SOURCES: readonly FeedSourceConfig[] = [
     id: 'theverge',
     label: 'The Verge',
     kind: 'rss',
-    url: 'https://www.theverge.com/rss/index.xml',
+    url: 'https://www.theverge.com/rss/tech/index.xml',
   },
   {
     id: 'arstechnica',
@@ -83,11 +87,19 @@ const GLOBAL_FEED_SOURCES: readonly FeedSourceConfig[] = [
 const TECH_KEYWORD_RE =
   /\b(ai|llm|gpt|claude|gemini|openai|anthropic|deepmind|model|gpu|cpu|chip|semiconductor|nvidia|amd|intel|apple|google|microsoft|meta|amazon|aws|gcp|azure|cloud|kubernetes|docker|linux|kernel|windows|macos|android|ios|iphone|pixel|browser|chrome|firefox|safari|web|wasm|css|html|rust|python|typescript|javascript|node|react|vite|compiler|database|postgres|redis|sql|api|sdk|cli|git|github|open[- ]source|software|hardware|robot|robotics|drone|quantum|cyber|security|hack|breach|vulnerability|cve|encryption|passkey|privacy|startup|funding|tech|telecom|5g|6g|satellite|spacex|rocket|nasa|battery|ev|solar|fusion|biotech|network|server|data|datacenter|code|coding|programming|developer|engineer|agent|inference|compute|platform|app|protocol|dns|cdn|cloudflare|terraform|container|microvm|sandbox|algorithm|crypto|chipset|silicon|xr|vr|ar)\b/i;
 
+const NON_TECH_NOISE_RE =
+  /\b(is \$\d+ off|earbuds sale|best .*games of 202\d|cozy gaming|switch games|video game rom|warhammer animation|majora's mask|robert eggers|horrors? movie|box office|trailer review|spoiler|deal of the day|black friday|cyber monday|lowest price ever)\b/i;
+
 function isTechRelevant(title: string): boolean {
+  if (NON_TECH_NOISE_RE.test(title)) return false;
   return TECH_KEYWORD_RE.test(title);
 }
 
-interface NewsCache {
+function isCleanTechNews(title: string): boolean {
+  return !NON_TECH_NOISE_RE.test(title);
+}
+
+interface CountryCache {
   items: Innovation[];
   lastUpdatedIso: string;
   nextRefreshIso: string;
@@ -120,9 +132,14 @@ function formatShortDate(iso: string): string {
   });
 }
 
-function estimateReadingHours(summaryLen: number): number {
-  if (summaryLen > 340) return 0.5;
-  return 0.5;
+function cleanPublisherSuffix(title: string, publisher: string | undefined): string {
+  if (!publisher) return title;
+  for (const suffix of [` - ${publisher} news`, ` - ${publisher} News`, ` - ${publisher}`]) {
+    if (title.endsWith(suffix) && title.length > suffix.length + 12) {
+      return title.slice(0, -suffix.length).trim();
+    }
+  }
+  return title;
 }
 
 function buildNewsItem(input: {
@@ -132,45 +149,57 @@ function buildNewsItem(input: {
   summary: string;
   publishedIso: string;
   index: number;
+  countryCode: CountryCode;
+  countryLabel: string;
 }): Innovation | null {
   const cleanUrl = sanitizeExternalUrl(input.url);
   if (!cleanUrl) return null;
-  const cleanTitle = stripHtmlToText(input.title, 170);
+  const cleanTitle = stripHtmlToText(input.title, 175);
   if (cleanTitle.length < 8) return null;
 
-  const cleanSummary =
-    stripHtmlToText(input.summary, 420) ||
-    `Reported by ${input.sourceLabel}. Open the original article for complete coverage, technical context, and primary reporting.`;
-  const fullContext =
-    stripHtmlToText(input.summary, 1200) ||
-    `This story was published on ${input.sourceLabel} and indexed into the Meridian 24/7 global technology feed. Follow the original link below for the full article, sources, and updates.`;
+  const domain = extractDomainLabel(cleanUrl, input.sourceLabel);
+  const rawSummary = stripHtmlToText(input.summary, 420);
+  // Google News RSS descriptions often repeat only the headline + source name
+  const isRedundantSummary =
+    !rawSummary ||
+    rawSummary.length < 32 ||
+    rawSummary.toLowerCase().startsWith(cleanTitle.toLowerCase().slice(0, 28));
+
+  const cleanSummary = isRedundantSummary
+    ? `Latest ${input.countryCode === 'GLOBAL' ? 'global' : input.countryLabel} technology coverage from ${input.sourceLabel}. Open the original article to read full context and reporting.`
+    : rawSummary;
+
+  const fullContext = isRedundantSummary
+    ? `Published by ${input.sourceLabel} (${input.countryCode === 'GLOBAL' ? 'Worldwide' : input.countryLabel}) and indexed automatically by Meridian's daily 24/7 technology feed. Click Open Original Site above to read the complete article.`
+    : stripHtmlToText(input.summary, 1200);
 
   const category = classifyTechCategory(cleanTitle, cleanSummary);
-  const domain = extractDomainLabel(cleanUrl, input.sourceLabel);
 
   return {
     id: stableArticleId(input.sourceLabel, cleanUrl),
-    indexLabel: 'Global News',
+    indexLabel: input.countryCode === 'GLOBAL' ? 'Global News' : input.countryLabel,
     kind: 'news',
     name: cleanTitle,
     category,
     releaseDate: formatShortDate(input.publishedIso),
     releaseIso: input.publishedIso,
-    shortDescription: cleanSummary.length > 210 ? `${cleanSummary.slice(0, 206).trim()}…` : cleanSummary,
+    shortDescription:
+      cleanSummary.length > 210 ? `${cleanSummary.slice(0, 206).trim()}…` : cleanSummary,
     fullContext,
-    problemItSolves: `Tracked live from ${input.sourceLabel} (${domain}) to surface emerging shifts, launches, and global engineering developments as they break.`,
-    whyItMatters: `Keeping current on real-world ${category.toLowerCase()} news helps spot architectural trends, security changes, and new tools early.`,
-    whyLearnIt: `Worth a quick focused read to stay informed on the latest ${category.toLowerCase()} developments from ${input.sourceLabel}.`,
+    problemItSolves: `Tracked live from ${input.sourceLabel} (${input.countryCode === 'GLOBAL' ? 'Worldwide' : input.countryLabel}) to surface breaking technology shifts, launches, and policy news daily.`,
+    whyItMatters: `Staying ahead of real-world ${category.toLowerCase()} news in ${input.countryCode === 'GLOBAL' ? 'global markets' : input.countryLabel} highlights emerging products, standards, and engineering priorities early.`,
+    whyLearnIt: `Worth a focused read to stay current on the latest ${category.toLowerCase()} developments from ${input.sourceLabel}.`,
     whatToExplore: [
-      `Read the full primary report directly on ${domain}`,
-      `Review technical details, benchmarks, or policy impacts cited in the piece`,
-      `Decide whether this affects your current stack or upcoming roadmap`,
+      `Read the full primary report directly via ${input.sourceLabel}`,
+      `Review technical details, benchmarks, or market impacts cited in the piece`,
+      `Save or schedule this topic into your Study Plan if relevant to your stack`,
     ],
-    estimatedHours: estimateReadingHours(cleanSummary.length),
+    estimatedHours: 0.5,
     suggestedDay: dayForIndex(input.index),
     sourceLabel: input.sourceLabel,
     sourceDomain: domain,
     sourceUrl: cleanUrl,
+    countryCode: input.countryCode,
     resources: [{ label: `Read on ${input.sourceLabel}`, url: cleanUrl }],
   };
 }
@@ -183,7 +212,8 @@ async function fetchWithTimeout(url: string): Promise<Response> {
       signal: controller.signal,
       headers: {
         'User-Agent': 'MeridianTechFeed/1.0 (+https://meridian.local)',
-        Accept: 'application/json, application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
+        Accept:
+          'application/json, application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
       },
     });
   } finally {
@@ -191,7 +221,7 @@ async function fetchWithTimeout(url: string): Promise<Response> {
   }
 }
 
-async function fetchSingleSource(source: FeedSourceConfig): Promise<Innovation[]> {
+async function fetchSingleGlobalSource(source: FeedSourceConfig): Promise<Innovation[]> {
   const res = await fetchWithTimeout(source.url);
   if (!res.ok) {
     throw new Error(`${source.label} returned HTTP ${res.status}`);
@@ -215,12 +245,14 @@ async function fetchSingleSource(source: FeedSourceConfig): Promise<Innovation[]
       const hit = hits[i];
       const targetUrl =
         sanitizeExternalUrl(hit.url) ??
-        (hit.objectID ? `https://news.ycombinator.com/item?id=${encodeURIComponent(hit.objectID)}` : null);
+        (hit.objectID
+          ? `https://news.ycombinator.com/item?id=${encodeURIComponent(hit.objectID)}`
+          : null);
       if (!targetUrl || !hit.title) continue;
       if (!isTechRelevant(hit.title)) continue;
       const metaSummary = hit.story_text
         ? stripHtmlToText(hit.story_text, 440)
-        : `Trending on Hacker News with ${hit.points ?? 0} points and ${hit.num_comments ?? 0} comments. Click through to read the original article on ${extractDomainLabel(targetUrl, 'the source site')}.`;
+        : `Trending on Hacker News with ${hit.points ?? 0} points and ${hit.num_comments ?? 0} comments. Open the original article on ${extractDomainLabel(targetUrl, 'the source site')}.`;
       const item = buildNewsItem({
         sourceLabel: source.label,
         title: hit.title,
@@ -228,172 +260,256 @@ async function fetchSingleSource(source: FeedSourceConfig): Promise<Innovation[]
         summary: metaSummary,
         publishedIso: safeIsoDate(hit.created_at),
         index: i,
+        countryCode: 'GLOBAL',
+        countryLabel: 'Worldwide',
       });
       if (item) out.push(item);
     }
     return out;
   }
 
-  if (source.kind === 'devto') {
-    const data = (await res.json()) as Array<{
-      title?: string;
-      url?: string;
-      description?: string;
-      published_at?: string;
-      positive_reactions_count?: number;
-    }>;
-    const rows = Array.isArray(data) ? data : [];
-    const out: Innovation[] = [];
-    for (let i = 0; i < rows.length && out.length < MAX_ITEMS_PER_FEED; i++) {
-      const row = rows[i];
-      if (!row.title || !row.url) continue;
-      const item = buildNewsItem({
-        sourceLabel: source.label,
-        title: row.title,
-        url: row.url,
-        summary: row.description ?? '',
-        publishedIso: safeIsoDate(row.published_at),
-        index: i,
-      });
-      if (item) out.push(item);
-    }
-    return out;
-  }
-
-  // RSS / Atom XML
   const xml = await res.text();
   const parsed = parseFeedXml(xml, MAX_ITEMS_PER_FEED);
   const out: Innovation[] = [];
   for (let i = 0; i < parsed.length; i++) {
     const entry = parsed[i];
+    if (!isCleanTechNews(entry.title)) continue;
     const item = buildNewsItem({
-      sourceLabel: source.label,
+      sourceLabel: entry.sourceName || source.label,
       title: entry.title,
       url: entry.link,
       summary: entry.description,
       publishedIso: safeIsoDate(entry.pubDate),
       index: i,
+      countryCode: 'GLOBAL',
+      countryLabel: 'Worldwide',
     });
     if (item) out.push(item);
   }
   return out;
 }
 
-const cache: NewsCache = {
-  items: [...INNOVATIONS],
-  lastUpdatedIso: new Date().toISOString(),
-  nextRefreshIso: new Date(Date.now() + REFRESH_INTERVAL_MS).toISOString(),
-  lastAttemptMs: 0,
-  liveSourceCount: 0,
-  sources: ['Curated Releases'],
-};
+/** Fetch live technology news strictly for an allowlisted country via Google News Technology RSS. */
+async function fetchCountryGoogleNews(countryCode: CountryCode): Promise<{
+  items: Innovation[];
+  publishers: string[];
+}> {
+  const option = getCountryOption(countryCode);
+  if (!option.hl || !option.gl || !option.ceid) {
+    return { items: [], publishers: [] };
+  }
+  // Strictly construct URL from validated allowlist metadata — never raw user input
+  const feedUrl = `https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=${encodeURIComponent(
+    option.hl
+  )}&gl=${encodeURIComponent(option.gl)}&ceid=${encodeURIComponent(option.ceid)}`;
 
-let inflightRefresh: Promise<void> | null = null;
+  const res = await fetchWithTimeout(feedUrl);
+  if (!res.ok) {
+    throw new Error(`Regional feed (${countryCode}) returned HTTP ${res.status}`);
+  }
+  const xml = await res.text();
+  const parsed = parseFeedXml(xml, MAX_ITEMS_PER_COUNTRY);
+  const items: Innovation[] = [];
+  const pubSet = new Set<string>();
 
-async function refreshGlobalFeed(): Promise<void> {
-  if (inflightRefresh) return inflightRefresh;
-  cache.lastAttemptMs = Date.now();
-
-  inflightRefresh = (async () => {
-    const settled = await Promise.allSettled(
-      GLOBAL_FEED_SOURCES.map((source) => fetchSingleSource(source))
-    );
-
-    const fetched: Innovation[] = [];
-    const activeSources: string[] = [];
-
-    settled.forEach((result, idx) => {
-      if (result.status === 'fulfilled' && result.value.length > 0) {
-        fetched.push(...result.value);
-        activeSources.push(GLOBAL_FEED_SOURCES[idx].label);
-      }
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i];
+    const publisher = entry.sourceName || `${option.label} Tech News`;
+    const cleanHeadline = cleanPublisherSuffix(entry.title, entry.sourceName);
+    if (!isCleanTechNews(cleanHeadline)) continue;
+    const built = buildNewsItem({
+      sourceLabel: publisher,
+      title: cleanHeadline,
+      url: entry.link,
+      summary: entry.description,
+      publishedIso: safeIsoDate(entry.pubDate),
+      index: i,
+      countryCode,
+      countryLabel: option.label,
     });
-
-    // Combine live global news (newest first) with curated foundational releases, deduplicated
-    const seenUrls = new Set<string>();
-    const seenTitles = new Set<string>();
-    const merged: Innovation[] = [];
-
-    const sortNewestFirst = (a: Innovation, b: Innovation) =>
-      new Date(b.releaseIso).getTime() - new Date(a.releaseIso).getTime();
-
-    const orderedLive = [...fetched].sort(sortNewestFirst);
-    for (const item of orderedLive) {
-      const uKey = normalizeUrlKey(item.sourceUrl);
-      const tKey = normalizeTitleKey(item.name);
-      if (seenUrls.has(uKey) || seenTitles.has(tKey)) continue;
-      seenUrls.add(uKey);
-      seenTitles.add(tKey);
-      merged.push(item);
-      if (merged.length >= MAX_TOTAL_ITEMS - INNOVATIONS.length) break;
+    if (built) {
+      items.push(built);
+      pubSet.add(publisher);
     }
+  }
+  return { items, publishers: Array.from(pubSet).slice(0, 8) };
+}
 
-    // Always include curated verified 2026 releases so deep technical breakthroughs stay accessible
-    for (const curated of INNOVATIONS) {
-      const uKey = normalizeUrlKey(curated.sourceUrl);
-      const tKey = normalizeTitleKey(curated.name);
-      if (seenUrls.has(uKey) || seenTitles.has(tKey)) continue;
-      seenUrls.add(uKey);
-      seenTitles.add(tKey);
-      merged.push(curated);
-    }
+const countryCaches = new Map<CountryCode, CountryCache>();
+const inflightByCountry = new Map<CountryCode, Promise<CountryCache>>();
 
-    merged.sort(sortNewestFirst);
+function defaultGlobalCache(): CountryCache {
+  return {
+    items: [...INNOVATIONS],
+    lastUpdatedIso: new Date().toISOString(),
+    nextRefreshIso: new Date(Date.now() + REFRESH_INTERVAL_MS).toISOString(),
+    lastAttemptMs: 0,
+    liveSourceCount: 0,
+    sources: ['Curated Releases'],
+  };
+}
 
+function deduplicateAndSort(items: Innovation[], cap: number): Innovation[] {
+  const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+  const out: Innovation[] = [];
+  const sorted = [...items].sort(
+    (a, b) => new Date(b.releaseIso).getTime() - new Date(a.releaseIso).getTime()
+  );
+  for (const item of sorted) {
+    const uKey = normalizeUrlKey(item.sourceUrl);
+    const tKey = normalizeTitleKey(item.name);
+    if (seenUrls.has(uKey) || seenTitles.has(tKey)) continue;
+    seenUrls.add(uKey);
+    seenTitles.add(tKey);
+    out.push(item);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+async function refreshCountryCache(countryCode: CountryCode): Promise<CountryCache> {
+  const existingInflight = inflightByCountry.get(countryCode);
+  if (existingInflight) return existingInflight;
+
+  const task = (async (): Promise<CountryCache> => {
     const now = Date.now();
-    cache.items = merged;
-    cache.lastUpdatedIso = new Date(now).toISOString();
-    cache.nextRefreshIso = new Date(now + REFRESH_INTERVAL_MS).toISOString();
-    cache.liveSourceCount = activeSources.length;
-    cache.sources =
-      activeSources.length > 0 ? [...activeSources, 'Curated Releases'] : ['Curated Releases'];
+    const prev = countryCaches.get(countryCode) ?? defaultGlobalCache();
+    prev.lastAttemptMs = now;
+    countryCaches.set(countryCode, prev);
+
+    if (countryCode === 'GLOBAL') {
+      const settled = await Promise.allSettled(
+        GLOBAL_FEED_SOURCES.map((source) => fetchSingleGlobalSource(source))
+      );
+      const fetched: Innovation[] = [];
+      const activeSources: string[] = [];
+
+      settled.forEach((result, idx) => {
+        if (result.status === 'fulfilled' && result.value.length > 0) {
+          fetched.push(...result.value);
+          activeSources.push(GLOBAL_FEED_SOURCES[idx].label);
+        }
+      });
+
+      const livePart = deduplicateAndSort(
+        fetched,
+        MAX_TOTAL_GLOBAL_ITEMS - INNOVATIONS.length
+      );
+      const merged = deduplicateAndSort(
+        [...livePart, ...INNOVATIONS],
+        MAX_TOTAL_GLOBAL_ITEMS
+      );
+
+      const next: CountryCache = {
+        items: merged,
+        lastUpdatedIso: new Date(now).toISOString(),
+        nextRefreshIso: new Date(now + REFRESH_INTERVAL_MS).toISOString(),
+        lastAttemptMs: now,
+        liveSourceCount: activeSources.length,
+        sources:
+          activeSources.length > 0
+            ? [...activeSources, 'Curated Releases']
+            : ['Curated Releases'],
+      };
+      countryCaches.set('GLOBAL', next);
+      return next;
+    }
+
+    // Regional country technology feed
+    try {
+      const { items: regionalItems, publishers } = await fetchCountryGoogleNews(countryCode);
+      const merged =
+        regionalItems.length > 0
+          ? deduplicateAndSort(regionalItems, MAX_ITEMS_PER_COUNTRY)
+          : countryCaches.get('GLOBAL')?.items ?? [...INNOVATIONS];
+
+      const next: CountryCache = {
+        items: merged,
+        lastUpdatedIso: new Date(now).toISOString(),
+        nextRefreshIso: new Date(now + REFRESH_INTERVAL_MS).toISOString(),
+        lastAttemptMs: now,
+        liveSourceCount: publishers.length,
+        sources: publishers.length > 0 ? publishers : ['Global Fallback'],
+      };
+      countryCaches.set(countryCode, next);
+      return next;
+    } catch {
+      const fallback = countryCaches.get('GLOBAL') ?? defaultGlobalCache();
+      const next: CountryCache = {
+        items: fallback.items,
+        lastUpdatedIso: new Date(now).toISOString(),
+        nextRefreshIso: new Date(now + REFRESH_INTERVAL_MS).toISOString(),
+        lastAttemptMs: now,
+        liveSourceCount: fallback.liveSourceCount,
+        sources: fallback.sources,
+      };
+      countryCaches.set(countryCode, next);
+      return next;
+    }
   })().finally(() => {
-    inflightRefresh = null;
+    inflightByCountry.delete(countryCode);
   });
 
-  return inflightRefresh;
+  inflightByCountry.set(countryCode, task);
+  return task;
 }
 
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
 
-  // Kick off initial fetch immediately and schedule continuous 24/7 daily auto-refresh
-  void refreshGlobalFeed();
+  // Seed GLOBAL cache immediately and auto-refresh all active countries every 30m 24/7
+  void refreshCountryCache('GLOBAL');
   const refreshTimer = setInterval(() => {
-    void refreshGlobalFeed();
+    const activeCodes = Array.from(countryCaches.keys());
+    const toRefresh = activeCodes.includes('GLOBAL')
+      ? activeCodes
+      : ['GLOBAL' as CountryCode, ...activeCodes];
+    for (const code of toRefresh) {
+      void refreshCountryCache(code);
+    }
   }, REFRESH_INTERVAL_MS);
   refreshTimer.unref?.();
 
-  // Live 24/7 global tech news & innovations API
+  // Live 24/7 country-aware tech news & innovations endpoint
   app.get('/api/news', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const countryCode = normalizeCountryCode(req.query.country);
     const forceRefresh = req.query.refresh === '1';
-    const isStale = Date.now() - cache.lastAttemptMs > REFRESH_INTERVAL_MS;
-    const canManualRefresh = Date.now() - cache.lastAttemptMs > MANUAL_REFRESH_COOLDOWN_MS;
 
-    if (inflightRefresh && cache.liveSourceCount === 0) {
-      await inflightRefresh;
-    } else if (isStale || (forceRefresh && canManualRefresh)) {
-      await refreshGlobalFeed();
+    let entry = countryCaches.get(countryCode);
+    const isMissing = !entry || entry.lastAttemptMs === 0;
+    const isStale = entry ? Date.now() - entry.lastAttemptMs > REFRESH_INTERVAL_MS : true;
+    const canManualRefresh = entry
+      ? Date.now() - entry.lastAttemptMs > MANUAL_REFRESH_COOLDOWN_MS
+      : true;
+
+    if (!entry || isMissing || isStale || (forceRefresh && canManualRefresh)) {
+      entry = await refreshCountryCache(countryCode);
     }
 
+    const resolvedEntry = entry;
     res.json({
-      items: cache.items,
-      lastUpdatedIso: cache.lastUpdatedIso,
-      nextRefreshIso: cache.nextRefreshIso,
-      liveSourceCount: cache.liveSourceCount,
-      sources: cache.sources,
+      country: countryCode,
+      countryLabel: getCountryOption(countryCode).label,
+      items: resolvedEntry.items,
+      lastUpdatedIso: resolvedEntry.lastUpdatedIso,
+      nextRefreshIso: resolvedEntry.nextRefreshIso,
+      liveSourceCount: resolvedEntry.liveSourceCount,
+      sources: resolvedEntry.sources,
       refreshIntervalMinutes: Math.round(REFRESH_INTERVAL_MS / 60000),
     });
   });
 
   app.get('/api/health', (_req, res) => {
+    const global = countryCaches.get('GLOBAL');
     res.json({
       ok: true,
-      itemsCount: cache.items.length,
-      liveSourceCount: cache.liveSourceCount,
-      lastUpdatedIso: cache.lastUpdatedIso,
+      cachedCountries: Array.from(countryCaches.keys()),
+      globalItemsCount: global?.items.length ?? 0,
+      liveSourceCount: global?.liveSourceCount ?? 0,
+      lastUpdatedIso: global?.lastUpdatedIso ?? null,
     });
   });
 
@@ -422,7 +538,9 @@ async function startServer(): Promise<void> {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`meridian server listening on http://localhost:${PORT} (24/7 feed refresh every 30m)`);
+    console.log(
+      `meridian server listening on http://localhost:${PORT} (24/7 global + 15-country refresh every 30m)`
+    );
   });
 }
 

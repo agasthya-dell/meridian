@@ -44,6 +44,7 @@ export interface Innovation {
   suggestedDay: DayOfWeek;
   sourceLabel: string;
   sourceDomain?: string;
+  countryCode?: string;
   sourceUrl: string;
   resources: InnovationResource[];
   defaultInStudyPlan?: boolean;
