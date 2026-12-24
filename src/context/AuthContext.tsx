@@ -7,18 +7,22 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { User } from '@supabase/supabase-js';
 import {
-  beginGoogleSignIn,
-  getAuthStatus,
-  getCurrentUser,
-  signInWithEmail as signInWithEmailRequest,
-  signOutRequest,
-  signUpWithEmail as signUpWithEmailRequest,
+  fetchUserUsername,
+  isSupabaseConfigured,
+  supabase,
   updateUserUsername,
-  type AuthUser,
-} from '../lib/accountApi';
+} from '../lib/supabase';
+import { getAuthErrorMessage } from '../utils/accountSync';
 
-export type { AuthUser } from '../lib/accountApi';
+export interface AuthUser {
+  id: string;
+  email: string;
+  username?: string;
+  name?: string;
+  provider: string;
+}
 
 interface AuthActionResult {
   error: string | null;
@@ -28,8 +32,7 @@ interface AuthActionResult {
 
 interface AuthContextValue {
   user: AuthUser | null;
-  authConfigured: boolean;
-  googleConfigured: boolean;
+  supabaseConfigured: boolean;
   connectionError: string | null;
   loading: boolean;
   refreshAuth: () => Promise<void>;
@@ -42,125 +45,194 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function getGoogleCallbackError(): string | null {
-  const url = new URL(window.location.href);
-  const code = url.searchParams.get('authError');
-  if (!code) return null;
-  url.searchParams.delete('authError');
-  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  if (code === 'google_cancelled') return 'Google sign-in was cancelled.';
-  if (code === 'google_state') return 'Google sign-in could not be verified. Please try again.';
-  if (code === 'google_not_configured') return 'Google sign-in is not configured on the server.';
-  return 'Google sign-in failed. Please try again.';
+async function mapSupabaseUser(sbUser: User): Promise<AuthUser> {
+  const username = await fetchUserUsername(sbUser.id);
+  const fullName =
+    typeof sbUser.user_metadata?.full_name === 'string'
+      ? sbUser.user_metadata.full_name.trim()
+      : typeof sbUser.user_metadata?.name === 'string'
+      ? sbUser.user_metadata.name.trim()
+      : undefined;
+  const provider =
+    typeof sbUser.app_metadata?.provider === 'string' ? sbUser.app_metadata.provider : 'email';
+
+  return {
+    id: sbUser.id,
+    email: sbUser.email || '',
+    username,
+    name: fullName || undefined,
+    provider,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [authConfigured, setAuthConfigured] = useState(false);
-  const [googleConfigured, setGoogleConfigured] = useState(false);
-  const [callbackError] = useState<string | null>(getGoogleCallbackError);
-  const [connectionError, setConnectionError] = useState<string | null>(callbackError);
-  const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
 
   const refreshAuth = useCallback(async () => {
+    if (!supabase) {
+      setUser(null);
+      setConnectionError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const status = await getAuthStatus();
-      setAuthConfigured(status.configured);
-      setGoogleConfigured(status.googleConfigured);
-      if (!status.configured) {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        setConnectionError(getAuthErrorMessage(error.message));
         setUser(null);
+      } else if (data.session?.user) {
         setConnectionError(null);
-        return;
+        setUser(await mapSupabaseUser(data.session.user));
+      } else {
+        setConnectionError(null);
+        setUser(null);
       }
-      setUser(await getCurrentUser());
-      setConnectionError(callbackError);
-    } catch (error) {
+    } catch {
+      setConnectionError('Could not reach Supabase Auth. Check your project URL and key.');
       setUser(null);
-      setConnectionError(
-        error instanceof Error ? error.message : 'Could not reach the account server.'
-      );
     } finally {
       setLoading(false);
     }
-  }, [callbackError]);
+  }, []);
 
   useEffect(() => {
-    void refreshAuth();
-  }, [refreshAuth]);
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    void supabase.auth
+      .getSession()
+      .then(async ({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setConnectionError(getAuthErrorMessage(error.message));
+          setUser(null);
+        } else if (data.session?.user) {
+          setConnectionError(null);
+          const mapped = await mapSupabaseUser(data.session.user);
+          if (active) setUser(mapped);
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setConnectionError('Could not reach Supabase Auth. Check your project URL and key.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (!session?.user) {
+        setUser(null);
+        return;
+      }
+      void mapSupabaseUser(session.user).then((mapped) => {
+        if (active) setUser(mapped);
+      });
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthActionResult> => {
-      try {
-        setUser(await signInWithEmailRequest(email, password));
-        setConnectionError(null);
-        return { error: null, authenticated: true };
-      } catch (error) {
-        return {
-          error: error instanceof Error ? error.message : 'Could not sign in. Please try again.',
-        };
+      if (!supabase) {
+        return { error: 'Supabase is not configured yet.' };
       }
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error || !data.user) {
+        return { error: getAuthErrorMessage(error?.message) };
+      }
+      setUser(await mapSupabaseUser(data.user));
+      return { error: null, authenticated: true };
     },
     []
   );
 
   const signUpWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthActionResult> => {
-      try {
-        setUser(await signUpWithEmailRequest(email, password));
-        setConnectionError(null);
-        return { error: null, authenticated: true };
-      } catch (error) {
-        return {
-          error: error instanceof Error ? error.message : 'Could not create your account.',
-        };
+      if (!supabase) {
+        return { error: 'Supabase is not configured yet.' };
       }
+      const { data, error } = await supabase.auth.signUp({ email, password });
+      if (error) {
+        return { error: getAuthErrorMessage(error.message) };
+      }
+      if (data.session?.user) {
+        setUser(await mapSupabaseUser(data.session.user));
+        return { error: null, authenticated: true };
+      }
+      return {
+        error: null,
+        authenticated: false,
+        message: 'Check your email inbox to confirm your account, then sign in.',
+      };
     },
     []
   );
 
   const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
-    if (!googleConfigured) {
-      return { error: 'Google sign-in is not configured on the server.' };
+    if (!supabase) {
+      return { error: 'Supabase is not configured yet.' };
     }
-    beginGoogleSignIn();
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (error) {
+      return { error: getAuthErrorMessage(error.message), authenticated: false };
+    }
     return { error: null };
-  }, [googleConfigured]);
+  }, []);
 
   const updateUsername = useCallback(
     async (username: string): Promise<AuthActionResult> => {
-      if (!user) return { error: 'Please sign in first.' };
-      try {
-        const savedUsername = await updateUserUsername(username);
-        setUser((previous) =>
-          previous ? { ...previous, username: savedUsername } : previous
-        );
-        return { error: null };
-      } catch (error) {
-        return {
-          error: error instanceof Error ? error.message : 'Could not save username.',
-        };
+      if (!user) {
+        return { error: 'Please sign in first.' };
       }
+      const res = await updateUserUsername(user.id, username);
+      if (res.error || !res.username) {
+        return { error: res.error || 'Could not save username.' };
+      }
+      setUser((prev) => (prev ? { ...prev, username: res.username! } : prev));
+      return { error: null };
     },
     [user]
   );
 
   const signOut = useCallback(async (): Promise<void> => {
-    try {
-      await signOutRequest();
-      setConnectionError(null);
-    } catch {
-      setConnectionError('Could not reach the server to end your session.');
-    } finally {
-      setUser(null);
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Ignore network errors during sign out and still clear local state
+      }
     }
+    setUser(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      authConfigured,
-      googleConfigured,
+      supabaseConfigured: isSupabaseConfigured,
       connectionError,
       loading,
       refreshAuth,
@@ -172,8 +244,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       user,
-      authConfigured,
-      googleConfigured,
       connectionError,
       loading,
       refreshAuth,

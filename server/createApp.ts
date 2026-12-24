@@ -5,9 +5,6 @@ import {
   type DayOfWeek,
   type Innovation,
 } from '../src/data/innovations.ts';
-import { registerAccountRoutes } from './accountRoutes.ts';
-import { AuthConfigurationError, registerAuthRoutes } from './auth.ts';
-import { MongoConfigurationError, MongoUnavailableError } from './mongo.ts';
 import {
   classifyTechCategory,
   extractDomainLabel,
@@ -455,22 +452,6 @@ export function registerErrorHandler(app: Express): void {
         return;
       }
       const typed = err as { type?: string; status?: number };
-      if (err instanceof MongoConfigurationError) {
-        res.status(503).json({
-          error: 'MongoDB is not configured. Set MONGODB_URI on the server and restart it.',
-        });
-        return;
-      }
-      if (err instanceof MongoUnavailableError) {
-        res.status(503).json({ error: 'Could not connect to MongoDB. Check the server configuration.' });
-        return;
-      }
-      if (err instanceof AuthConfigurationError) {
-        res.status(503).json({
-          error: 'Authentication is not configured. Check MONGODB_URI, SESSION_SECRET, and APP_URL.',
-        });
-        return;
-      }
       if (typed?.type === 'entity.parse.failed') {
         res.status(400).json({ error: 'Invalid JSON request body.' });
         return;
@@ -576,9 +557,6 @@ export function createApiApp(options: { backgroundRefresh?: boolean } = {}): Api
       lastUpdatedIso: global?.lastUpdatedIso ?? null,
     });
   });
-
-  registerAuthRoutes(app);
-  registerAccountRoutes(app);
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API route not found' });

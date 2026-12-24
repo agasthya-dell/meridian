@@ -19,6 +19,21 @@ const VALID_CATEGORIES = new Set<string>([
   'Science',
 ]);
 
+export function normalizeSupabaseUrl(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeInnovationRecord(raw: unknown): Innovation | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Record<string, unknown>;
@@ -115,6 +130,7 @@ export function mergeSavedArticles(
   }
   return out;
 }
+
 export function mergeStudyEntries(
   accountEntries: StudyPlanEntry[],
   guestEntries: StudyPlanEntry[]
@@ -128,4 +144,25 @@ export function mergeStudyEntries(
     }
   }
   return out;
+}
+
+export function getAuthErrorMessage(rawMessage: string | undefined): string {
+  if (!rawMessage) return 'Something went wrong. Please try again.';
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Incorrect email or password. Please double-check and try again.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Please confirm your email address from your inbox before signing in.';
+  }
+  if (lower.includes('user already registered')) {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (lower.includes('provider is not enabled')) {
+    return 'Google Sign-In is not enabled yet in your Supabase project Authentication settings.';
+  }
+  return rawMessage;
 }

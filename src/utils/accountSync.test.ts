@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getAuthErrorMessage,
   mergeSavedArticles,
   mergeStudyEntries,
+  normalizeSupabaseUrl,
   sanitizeInnovationRecord,
 } from './accountSync.ts';
 import type { Innovation } from '../data/innovations.ts';
@@ -30,6 +32,15 @@ const baseItem: Innovation = {
 };
 
 describe('accountSync helpers', () => {
+  it('accepts only http/https Supabase URLs and strips trailing paths', () => {
+    assert.equal(
+      normalizeSupabaseUrl('https://xyzcompany.supabase.co/rest/v1'),
+      'https://xyzcompany.supabase.co'
+    );
+    assert.equal(normalizeSupabaseUrl('javascript:alert(1)'), null);
+    assert.equal(normalizeSupabaseUrl(''), null);
+  });
+
   it('rejects saved article records with unsafe URLs', () => {
     assert.equal(
       sanitizeInnovationRecord({ ...baseItem, sourceUrl: 'javascript:alert(1)' }),
@@ -82,4 +93,8 @@ describe('accountSync helpers', () => {
     assert.equal(merged[1].innovationId, 'art-2');
   });
 
+  it('maps Supabase auth errors to plain language', () => {
+    assert.match(getAuthErrorMessage('Invalid login credentials'), /incorrect email/i);
+    assert.match(getAuthErrorMessage('provider is not enabled'), /google sign-in/i);
+  });
 });
