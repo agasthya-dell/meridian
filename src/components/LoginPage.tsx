@@ -64,6 +64,7 @@ export function LoginPage({
     googleConfigured,
     connectionError,
     loading,
+    refreshAuth,
     signInWithEmail,
     signUpWithEmail,
     signInWithGoogle,
@@ -344,23 +345,37 @@ export function LoginPage({
                     })}
                   </div>
 
-                  {!loading && !mongoConfigured && (
-                    <div className="mt-5 rounded-[3px] border border-white/30 bg-[#3a2ab6] px-4 py-3.5 text-[13px] leading-relaxed text-white/92">
-                      <p className="font-medium text-white">MongoDB connection pending</p>
-                      <p className="mt-1 text-white/82">
-                        Add <span className="font-mono text-[12px]">MONGODB_URI</span> in AI Studio
-                        Secrets to activate accounts and cloud sync. Collections and indexes are
-                        created automatically.
-                      </p>
+                  {!loading && connectionError && (
+                    <div
+                      role="alert"
+                      className="mt-5 rounded-[3px] border border-rose-200/50 bg-[#2a1554] px-4 py-3 text-[13px] leading-relaxed text-rose-100"
+                    >
+                      <p>{connectionError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void refreshAuth()}
+                        className="mt-2 inline-flex items-center rounded-[2px] border border-rose-200/40 px-3 py-1 text-[12px] font-medium text-white hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        Retry connection
+                      </button>
                     </div>
                   )}
 
-                  {!loading && mongoConfigured && connectionError && (
-                    <div
-                      role="alert"
-                      className="mt-5 rounded-[3px] border border-rose-200/50 bg-[#2a1554] px-4 py-3 text-[13px] text-rose-100"
-                    >
-                      {connectionError}
+                  {!loading && !mongoConfigured && !connectionError && (
+                    <div className="mt-5 rounded-[3px] border border-white/30 bg-[#3a2ab6] px-4 py-3.5 text-[13px] leading-relaxed text-white/92">
+                      <p className="font-medium text-white">MongoDB connection pending</p>
+                      <p className="mt-1 text-white/82">
+                        Add <span className="font-mono text-[12px]">MONGODB_URI</span> in your
+                        environment variables (AI Studio Secrets or Vercel Settings → Environment
+                        Variables) and redeploy to activate accounts and cloud sync.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void refreshAuth()}
+                        className="mt-2.5 inline-flex items-center rounded-[2px] border border-white/35 px-3 py-1 text-[12px] font-medium text-white hover:bg-white/15 transition-colors cursor-pointer"
+                      >
+                        Retry connection
+                      </button>
                     </div>
                   )}
 
@@ -368,7 +383,8 @@ export function LoginPage({
                     <div className="mt-5 rounded-[3px] border border-white/25 bg-[#3a2ab6] px-4 py-3 text-[12px] leading-relaxed text-white/85">
                       Email sign-in is ready. To enable Google Sign-In, add{' '}
                       <span className="font-mono">GOOGLE_CLIENT_ID</span> and{' '}
-                      <span className="font-mono">GOOGLE_CLIENT_SECRET</span> in AI Studio Secrets.
+                      <span className="font-mono">GOOGLE_CLIENT_SECRET</span> in your environment
+                      variables and redeploy.
                     </div>
                   )}
 

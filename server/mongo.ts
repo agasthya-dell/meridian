@@ -64,12 +64,27 @@ let collectionsPromise: Promise<MongoCollections> | null = null;
 let mongoReady = false;
 
 export function getMongoUri(): string | null {
-  const raw = (process.env.MONGODB_URI ?? process.env.MONGO_URL ?? '').trim();
-  if (!raw) return null;
-  if (!raw.startsWith('mongodb://') && !raw.startsWith('mongodb+srv://')) {
-    return null;
+  const candidates = [
+    process.env.MONGODB_URI,
+    process.env.MONGO_URI,
+    process.env.MONGODB_URL,
+    process.env.MONGO_URL,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    let cleaned = candidate.trim();
+    if (
+      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'"))
+    ) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    if (!cleaned) continue;
+    if (cleaned.startsWith('mongodb://') || cleaned.startsWith('mongodb+srv://')) {
+      return cleaned;
+    }
   }
-  return raw;
+  return null;
 }
 
 export function isMongoConfigured(): boolean {

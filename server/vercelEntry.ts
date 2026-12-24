@@ -1,4 +1,4 @@
-import { createApiApp, registerErrorHandler } from '../server/createApp.ts';
+import { createApiApp, registerErrorHandler } from './createApp.ts';
 
 const { app } = createApiApp({ backgroundRefresh: false });
 registerErrorHandler(app);

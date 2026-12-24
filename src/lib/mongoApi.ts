@@ -39,14 +39,38 @@ async function parseError(res: Response, fallback: string): Promise<string> {
 }
 
 export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
-  const res = await fetch('/api/auth/status', {
-    cache: 'no-store',
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    return { mongoConfigured: false, googleConfigured: false, user: null };
+  try {
+    const res = await fetch('/api/auth/status', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok) {
+      return {
+        mongoConfigured: false,
+        googleConfigured: false,
+        connectionError: `Could not reach the authentication server (HTTP ${res.status}). Check your deployment logs and redeploy.`,
+        user: null,
+      };
+    }
+    if (!contentType.includes('application/json')) {
+      return {
+        mongoConfigured: false,
+        googleConfigured: false,
+        connectionError:
+          'The API route did not respond with JSON. Make sure your Vercel deployment includes the serverless API function (api/index.mjs) and redeploy.',
+        user: null,
+      };
+    }
+    return (await res.json()) as AuthStatusResponse;
+  } catch {
+    return {
+      mongoConfigured: false,
+      googleConfigured: false,
+      connectionError: 'Network error while checking account status. Please try again.',
+      user: null,
+    };
   }
-  return (await res.json()) as AuthStatusResponse;
 }
 
 export async function apiSignUp(
