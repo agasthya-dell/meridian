@@ -1,9 +1,14 @@
 import express from 'express';
+import dotenv from 'dotenv';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp, registerErrorHandler } from './server/createApp.ts';
+import { closeDatabase } from './server/mongo.ts';
+
+dotenv.config({ path: '.env.local' });
+dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,7 +67,15 @@ async function startServer(): Promise<void> {
     stopBackgroundRefresh();
     console.log(`Received ${signal}, shutting down meridian gracefully…`);
     server.close(() => {
-      process.exit(0);
+      void closeDatabase()
+        .then(() => process.exit(0))
+        .catch((err: unknown) => {
+          console.error(
+            'MongoDB shutdown failed:',
+            err instanceof Error ? err.name : 'Error'
+          );
+          process.exit(1);
+        });
     });
     const forceTimer = setTimeout(() => {
       process.exit(1);

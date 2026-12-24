@@ -8,10 +8,10 @@ import {
   deleteSavedArticle,
   deleteStudyEntry,
   fetchUserCloudData,
-  mergeGuestDataIntoSupabase,
+  mergeGuestDataIntoMongo,
   upsertSavedArticle,
   upsertStudyEntry,
-} from './lib/supabase';
+} from './lib/accountApi';
 import type { CountryCode } from './utils/newsFeed';
 import {
   SAVED_ARTICLES_STORAGE_KEY,
@@ -70,10 +70,14 @@ function readGuestStudyEntries(): StudyPlanEntry[] {
 }
 
 export default function App() {
-  const { user, updateUsername, signOut } = useAuth();
+  const { user, updateUsername, signOut, connectionError } = useAuth();
   const displayName = user ? user.username || user.name || user.email : null;
   const needsUsername = Boolean(user && !user.username);
-  const [activePage, setActivePage] = useState<AppPage>('innovations');
+  const [activePage, setActivePage] = useState<AppPage>(() =>
+    connectionError || new URLSearchParams(window.location.search).has('authError')
+      ? 'login'
+      : 'innovations'
+  );
   const [exploredInnovation, setExploredInnovation] = useState<Innovation | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const lenisRef = useRef<Lenis | null>(null);
@@ -139,7 +143,7 @@ export default function App() {
     };
   }, [fetchLiveFeed, selectedCountry]);
 
-  // Sync user's personal Saved & Study Plan records with Supabase when signing in or signing out
+  // Sync user's personal Saved & Study Plan records with MongoDB when signing in or signing out
   useEffect(() => {
     const userId = user?.id ?? null;
     const prevUserId = prevUserIdRef.current;
@@ -168,8 +172,8 @@ export default function App() {
 
         const data =
           guestSaved.length > 0 || guestStudy.length > 0
-            ? await mergeGuestDataIntoSupabase(userId, guestSaved, guestStudy)
-            : await fetchUserCloudData(userId);
+            ? await mergeGuestDataIntoMongo(guestSaved, guestStudy)
+            : await fetchUserCloudData();
 
         if (!active) return;
 
@@ -188,7 +192,7 @@ export default function App() {
         setSyncError(
           err instanceof Error
             ? err.message
-            : 'Unable to sync your saved items from Supabase.'
+            : 'Unable to sync your saved items from MongoDB.'
         );
       }
     };
@@ -319,8 +323,8 @@ export default function App() {
 
     if (user) {
       const request = isCurrentlySaved
-        ? deleteSavedArticle(user.id, innovation.id)
-        : upsertSavedArticle(user.id, innovation);
+        ? deleteSavedArticle(innovation.id)
+        : upsertSavedArticle(innovation);
 
       void request.catch((err) => {
         setSavedArticles(previous);
@@ -340,7 +344,7 @@ export default function App() {
 
     const addedEntry = next.find((entry) => entry.innovationId === id);
     if (user && addedEntry) {
-      void upsertStudyEntry(user.id, addedEntry).catch((err) => {
+      void upsertStudyEntry(addedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not add item to your study plan.'
@@ -356,7 +360,7 @@ export default function App() {
     setSyncError(null);
 
     if (user) {
-      void deleteStudyEntry(user.id, id).catch((err) => {
+      void deleteStudyEntry(id).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not remove item from your study plan.'
@@ -373,7 +377,7 @@ export default function App() {
 
     const updatedEntry = next.find((entry) => entry.innovationId === id);
     if (user && updatedEntry) {
-      void upsertStudyEntry(user.id, updatedEntry).catch((err) => {
+      void upsertStudyEntry(updatedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not update study day.'
@@ -390,7 +394,7 @@ export default function App() {
 
     const updatedEntry = next.find((entry) => entry.innovationId === id);
     if (user && updatedEntry) {
-      void upsertStudyEntry(user.id, updatedEntry).catch((err) => {
+      void upsertStudyEntry(updatedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not update completion status.'
