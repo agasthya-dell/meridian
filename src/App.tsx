@@ -5,13 +5,13 @@ import { X } from 'lucide-react';
 import { INNOVATIONS, type DayOfWeek, type Innovation } from './data/innovations';
 import { useAuth } from './context/AuthContext';
 import {
-  apiDeleteSavedArticle,
-  apiDeleteStudyEntry,
-  apiFetchUserData,
-  apiMergeGuestData,
-  apiUpsertSavedArticle,
-  apiUpsertStudyEntry,
-} from './lib/mongoApi';
+  deleteSavedArticle,
+  deleteStudyEntry,
+  fetchUserCloudData,
+  mergeGuestDataIntoSupabase,
+  upsertSavedArticle,
+  upsertStudyEntry,
+} from './lib/supabase';
 import type { CountryCode } from './utils/newsFeed';
 import {
   SAVED_ARTICLES_STORAGE_KEY,
@@ -139,7 +139,7 @@ export default function App() {
     };
   }, [fetchLiveFeed, selectedCountry]);
 
-  // Sync user's personal Saved & Study Plan records with MongoDB when signing in or signing out
+  // Sync user's personal Saved & Study Plan records with Supabase when signing in or signing out
   useEffect(() => {
     const userId = user?.id ?? null;
     const prevUserId = prevUserIdRef.current;
@@ -168,8 +168,8 @@ export default function App() {
 
         const data =
           guestSaved.length > 0 || guestStudy.length > 0
-            ? await apiMergeGuestData(guestSaved, guestStudy)
-            : await apiFetchUserData();
+            ? await mergeGuestDataIntoSupabase(userId, guestSaved, guestStudy)
+            : await fetchUserCloudData(userId);
 
         if (!active) return;
 
@@ -188,7 +188,7 @@ export default function App() {
         setSyncError(
           err instanceof Error
             ? err.message
-            : 'Unable to sync your saved items from MongoDB.'
+            : 'Unable to sync your saved items from Supabase.'
         );
       }
     };
@@ -319,8 +319,8 @@ export default function App() {
 
     if (user) {
       const request = isCurrentlySaved
-        ? apiDeleteSavedArticle(innovation.id)
-        : apiUpsertSavedArticle(innovation);
+        ? deleteSavedArticle(user.id, innovation.id)
+        : upsertSavedArticle(user.id, innovation);
 
       void request.catch((err) => {
         setSavedArticles(previous);
@@ -340,7 +340,7 @@ export default function App() {
 
     const addedEntry = next.find((entry) => entry.innovationId === id);
     if (user && addedEntry) {
-      void apiUpsertStudyEntry(addedEntry).catch((err) => {
+      void upsertStudyEntry(user.id, addedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not add item to your study plan.'
@@ -356,7 +356,7 @@ export default function App() {
     setSyncError(null);
 
     if (user) {
-      void apiDeleteStudyEntry(id).catch((err) => {
+      void deleteStudyEntry(user.id, id).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not remove item from your study plan.'
@@ -373,7 +373,7 @@ export default function App() {
 
     const updatedEntry = next.find((entry) => entry.innovationId === id);
     if (user && updatedEntry) {
-      void apiUpsertStudyEntry(updatedEntry).catch((err) => {
+      void upsertStudyEntry(user.id, updatedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not update study day.'
@@ -390,7 +390,7 @@ export default function App() {
 
     const updatedEntry = next.find((entry) => entry.innovationId === id);
     if (user && updatedEntry) {
-      void apiUpsertStudyEntry(updatedEntry).catch((err) => {
+      void upsertStudyEntry(user.id, updatedEntry).catch((err) => {
         setStudyEntries(previous);
         setSyncError(
           err instanceof Error ? err.message : 'Could not update completion status.'

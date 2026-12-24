@@ -60,8 +60,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const {
     user,
-    mongoConfigured,
-    googleConfigured,
+    supabaseConfigured,
     connectionError,
     loading,
     refreshAuth,
@@ -79,6 +78,7 @@ export function LoginPage({
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [newUsername, setNewUsername] = useState('');
   const [usernameStatus, setUsernameStatus] = useState<string | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
@@ -87,6 +87,7 @@ export function LoginPage({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setInfoMsg(null);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -106,6 +107,8 @@ export function LoginPage({
           : await signUpWithEmail(trimmedEmail, password);
       if (res.error) {
         setErrorMsg(res.error);
+      } else if (res.message) {
+        setInfoMsg(res.message);
       } else {
         onAuthenticated();
       }
@@ -164,14 +167,14 @@ export function LoginPage({
 
             <p className="mt-5 max-w-[460px] text-[16px] leading-[1.6] text-white/78">
               {user
-                ? 'Every article you bookmark and every technology you move to your Study Plan is stored securely in your personal MongoDB account.'
-                : 'Sign in with email or Google to keep your saved innovations and weekly study plan synced across every visit via MongoDB.'}
+                ? 'Every article you bookmark and every technology you move to your Study Plan is stored securely in your personal Supabase account.'
+                : 'Sign in with email or Google to keep your saved innovations and weekly study plan synced across every visit via Supabase.'}
             </p>
 
             <div className="mt-8 flex flex-col gap-3 text-[14px] text-white/75">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="h-4 w-4 text-[#a59bff] shrink-0" />
-                <span>Private per-account storage in MongoDB with encrypted server sessions</span>
+                <span>Private per-account storage in Supabase with Row Level Security</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="h-4 w-4 text-[#a59bff] shrink-0" />
@@ -192,7 +195,7 @@ export function LoginPage({
                 <div className="space-y-6">
                   <div>
                     <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-white/75">
-                      Signed in · MongoDB
+                      Signed in · Supabase
                     </p>
                     <h2 className="mt-2 font-display text-[28px] font-normal tracking-[-0.02em] break-all">
                       {user.username || user.email}
@@ -326,6 +329,7 @@ export function LoginPage({
                           onClick={() => {
                             setMode(tab.id);
                             setErrorMsg(null);
+                            setInfoMsg(null);
                           }}
                           className={`relative rounded-[2px] py-2.5 text-[14px] font-medium transition-colors cursor-pointer ${
                             active ? 'text-[#110c34]' : 'text-white/80 hover:text-white'
@@ -361,13 +365,15 @@ export function LoginPage({
                     </div>
                   )}
 
-                  {!loading && !mongoConfigured && !connectionError && (
+                  {!loading && !supabaseConfigured && !connectionError && (
                     <div className="mt-5 rounded-[3px] border border-white/30 bg-[#3a2ab6] px-4 py-3.5 text-[13px] leading-relaxed text-white/92">
-                      <p className="font-medium text-white">MongoDB connection pending</p>
+                      <p className="font-medium text-white">Supabase connection pending</p>
                       <p className="mt-1 text-white/82">
-                        Add <span className="font-mono text-[12px]">MONGODB_URI</span> in your
-                        environment variables (AI Studio Secrets or Vercel Settings → Environment
-                        Variables) and redeploy to activate accounts and cloud sync.
+                        Add <span className="font-mono text-[12px]">VITE_SUPABASE_URL</span> and{' '}
+                        <span className="font-mono text-[12px]">VITE_SUPABASE_ANON_KEY</span> in
+                        your environment variables (Vercel Settings → Environment Variables or AI
+                        Studio Secrets), run <span className="font-mono text-[12px]">supabase/schema.sql</span>,
+                        and redeploy.
                       </p>
                       <button
                         type="button"
@@ -379,12 +385,12 @@ export function LoginPage({
                     </div>
                   )}
 
-                  {!loading && mongoConfigured && !googleConfigured && (
-                    <div className="mt-5 rounded-[3px] border border-white/25 bg-[#3a2ab6] px-4 py-3 text-[12px] leading-relaxed text-white/85">
-                      Email sign-in is ready. To enable Google Sign-In, add{' '}
-                      <span className="font-mono">GOOGLE_CLIENT_ID</span> and{' '}
-                      <span className="font-mono">GOOGLE_CLIENT_SECRET</span> in your environment
-                      variables and redeploy.
+                  {infoMsg && (
+                    <div
+                      role="status"
+                      className="mt-5 rounded-[3px] border border-white/35 bg-[#3a2ab6] px-4 py-3 text-[13px] text-white"
+                    >
+                      {infoMsg}
                     </div>
                   )}
 
@@ -401,7 +407,7 @@ export function LoginPage({
                   <button
                     type="button"
                     onClick={() => void handleGoogle()}
-                    disabled={!mongoConfigured || !googleConfigured || loading || googleSubmitting || submitting}
+                    disabled={!supabaseConfigured || loading || googleSubmitting || submitting}
                     className="mt-6 w-full inline-flex items-center justify-center gap-3 rounded-[2px] bg-white px-5 py-3 text-[14px] font-medium text-[#110c34] hover:bg-[#f0efff] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                   >
                     <GoogleMark />
@@ -475,7 +481,7 @@ export function LoginPage({
 
                     <button
                       type="submit"
-                      disabled={!mongoConfigured || loading || submitting || googleSubmitting}
+                      disabled={!supabaseConfigured || loading || submitting || googleSubmitting}
                       className="mt-2 w-full rounded-[2px] border border-white/35 bg-[#19105a] px-5 py-3 text-[15px] font-medium text-white hover:bg-[#110a44] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
                     >
                       {submitting

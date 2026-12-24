@@ -4,7 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp, registerErrorHandler } from './server/createApp.ts';
-import { closeMongoConnection } from './server/mongo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,9 +62,7 @@ async function startServer(): Promise<void> {
     stopBackgroundRefresh();
     console.log(`Received ${signal}, shutting down meridian gracefully…`);
     server.close(() => {
-      void closeMongoConnection().finally(() => {
-        process.exit(0);
-      });
+      process.exit(0);
     });
     const forceTimer = setTimeout(() => {
       process.exit(1);

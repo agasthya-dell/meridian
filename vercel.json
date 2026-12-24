@@ -8,10 +8,6 @@
       "destination": "/api/index"
     },
     {
-      "source": "/auth/google/callback",
-      "destination": "/api/index"
-    },
-    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

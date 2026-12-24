@@ -18,8 +18,6 @@ import {
   stripHtmlToText,
   type CountryCode,
 } from '../src/utils/newsFeed.ts';
-import { registerMongoAuthRoutes } from './authRoutes.ts';
-import { isMongoConfigured, isMongoReady } from './mongo.ts';
 
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000;
@@ -488,9 +486,6 @@ export function createApiApp(options: { backgroundRefresh?: boolean } = {}): Api
 
   app.use(express.json({ limit: '512kb' }));
 
-  // MongoDB authentication & per-user Saved / Study Plan routes
-  registerMongoAuthRoutes(app);
-
   let refreshTimer: NodeJS.Timeout | null = null;
   if (backgroundRefresh) {
     void refreshCountryCache('GLOBAL');
@@ -555,8 +550,6 @@ export function createApiApp(options: { backgroundRefresh?: boolean } = {}): Api
     const global = countryCaches.get('GLOBAL');
     res.json({
       ok: true,
-      mongoConfigured: isMongoConfigured(),
-      mongoReady: isMongoReady(),
       uptimeSeconds: Math.round(process.uptime()),
       cachedCountries: Array.from(countryCaches.keys()),
       globalItemsCount: global?.items.length ?? 0,
